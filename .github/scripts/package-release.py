@@ -61,8 +61,12 @@ def main(target: str) -> None:
     build = Path("target", target, "release").resolve()
     output = Path("release-assets")
     output.mkdir(exist_ok=True)
-    archive = shutil.make_archive(str(output / f"rustjx-blog-{target}"),
-                                  "zip" if windows else "gztar", root_dir=build, base_dir=name)
+    with tempfile.TemporaryDirectory() as temp:
+        staging = Path(temp)
+        shutil.copy2(build / name, staging / name)
+        shutil.copyfile(Path(__file__).resolve().parents[2] / "LICENSE", staging / "LICENSE")
+        archive = shutil.make_archive(str(output / f"rustjx-blog-{target}"),
+                                      "zip" if windows else "gztar", root_dir=staging)
     with tempfile.TemporaryDirectory() as temp:
         shutil.unpack_archive(archive, temp)
         smoke_test(Path(temp).resolve() / name)

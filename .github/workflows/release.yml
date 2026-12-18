@@ -97,3 +97,48 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}"
+
+  aur-publish:
+    name: Publish to AUR
+    needs: publish
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Set up Arch build tools
+        run: |
+          pacman -Syu --noconfirm --needed git openssh pacman-contrib
+          useradd --create-home builder
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Update PKGBUILD and generate .SRCINFO
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a stable tag in the form vMAJOR.MINOR.PATCH" >&2
+            exit 1
+          fi
+          chown -R builder:builder "$GITHUB_WORKSPACE/arch"
+          runuser -u builder -- bash -euc '
+            cd "$1/arch"
+            sed -i "s/^pkgver=.*/pkgver=$2/; s/^pkgrel=.*/pkgrel=1/" PKGBUILD
+            updpkgsums
+            makepkg --printsrcinfo > .SRCINFO
+          ' bash "$GITHUB_WORKSPACE" "$version"
+      - name: Publish AUR package
+        uses: KSXGitHub/github-actions-deploy-aur@abe8ac26b51011c88be58c8809fd2ac674068ea5 # v4.1.2
+        with:
+          pkgname: rustjx-blog-bin
+          pkgbuild: ./arch/PKGBUILD
+          assets: ./arch/.SRCINFO
+          commit_username: ${{ secrets.AUR_USERNAME }}
+          commit_email: ${{ secrets.AUR_EMAIL }}
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          commit_message: 'aur: ${{ github.ref_name }}'
+          ssh_keyscan_types: rsa,ecdsa,ed25519

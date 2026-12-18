@@ -98,11 +98,25 @@ Choose your OS and CPU from [GitHub Releases](https://github.com/skorotkiewicz/r
 To publish a release, tag a commit containing the release workflow and push the tag:
 
 ```sh
-git tag -a v0.1.0 -m "RustJX Blog v0.1.0"
-git push origin v0.1.0
+git tag -a v0.1.1 -m "RustJX Blog v0.1.1"
+git push origin v0.1.1
 ```
 
 Tags beginning with `v` trigger a release after all six packaged builds pass their startup checks. Tags such as `v0.2.0-rc.1` produce prereleases. The workflow can also be run manually to build artifacts without publishing.
+
+### Arch Linux / AUR
+
+The [`rustjx-blog-bin` PKGBUILD](arch/PKGBUILD) installs the prebuilt Linux binary as `/usr/bin/rustjx-blog` on x86-64 or ARM64. The checked-in PKGBUILD is a template. To build it locally, install `base-devel` and `pacman-contrib`, set `pkgver` to a published version whose release archive includes `LICENSE` (without the `v` prefix), then run as a regular user:
+
+```sh
+cd arch
+updpkgsums
+makepkg -si
+```
+
+The `aur-publish` job runs after a successful GitHub Release for a stable `vMAJOR.MINOR.PATCH` tag. It sets `pkgver` from the tag, resets `pkgrel` to `1`, and regenerates both architecture checksums and `.SRCINFO`. Prereleases and manual builds don’t publish to AUR. Add `AUR_USERNAME`, `AUR_EMAIL`, and `AUR_SSH_PRIVATE_KEY` under **Settings → Secrets and variables → Actions**. The private key must match a public key registered to the AUR account that will create or maintain `rustjx-blog-bin`.
+
+The package installs the executable and the MIT license. If you also want the systemd example, follow the [service instructions](#run-as-a-linux-service-systemd) using `/usr/bin/rustjx-blog` as `ExecStart`.
 
 ## Build and test
 

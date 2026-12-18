@@ -1,0 +1,22 @@
+pkgname=rustjx-blog-bin
+pkgver=0.0.0
+pkgrel=1
+pkgdesc='Portable RustJX blog server with Markdown posts and file-based storage'
+arch=('x86_64' 'aarch64')
+url='https://github.com/skorotkiewicz/rustjx-blog'
+license=('MIT')
+depends=('glibc' 'gcc-libs')
+provides=("rustjx-blog=$pkgver")
+conflicts=('rustjx-blog')
+options=('!strip' '!debug')
+
+_release="$url/releases/download/v$pkgver"
+source_x86_64=("$pkgname-$pkgver-x86_64.tar.gz::$_release/rustjx-blog-x86_64-unknown-linux-gnu.tar.gz")
+source_aarch64=("$pkgname-$pkgver-aarch64.tar.gz::$_release/rustjx-blog-aarch64-unknown-linux-gnu.tar.gz")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+  install -Dm755 "$srcdir/rustjx-blog" "$pkgdir/usr/bin/rustjx-blog"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

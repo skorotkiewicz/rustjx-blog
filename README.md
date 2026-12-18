@@ -1,6 +1,6 @@
 # Margin Notes
 
-A server-rendered blog built with RustJX, React, Axum, and SQLite. The journal includes a searchable, filterable archive, post discussions, and up/down voting on both posts and comments. Reading, voting, commenting, and editing all work without client-side JavaScript.
+A server-rendered blog built with RustJX, React, Axum, and SQLite. The journal includes a searchable, filterable archive, threaded post discussions, and up/down voting on both posts and comments. Reading, voting, commenting, and editing all work without client-side JavaScript.
 
 ## Run locally
 
@@ -21,7 +21,7 @@ printf '%s\n' "$BLOG_EDITOR_PASSWORD"
 cargo rustjx dev
 ```
 
-Sign in at `/editor` to publish, edit, or delete notes. Use **Topics → Add topic** to create a topic without changing code; it will appear in the post editor and archive filters. Use **Remove** next to an unused topic to delete it. If a topic has notes, edit those notes and move them to another topic first. Keep at least one topic. To feature a post, open it in the editor and click **Feature on homepage**. Only one post is featured at a time; **Remove feature** leaves the homepage without a featured post. To remove a comment, sign in and open its article. Editor sessions expire after eight hours or when the server restarts. Posts support Markdown (including tables, task lists, and footnotes). Specify a language on a fenced code block (for example, `rust`) for syntax highlighting. Raw HTML is displayed as text, and unsafe URLs are removed. Comments remain plain text.
+Sign in at `/editor` to publish, edit, or delete notes. Use **Topics → Add topic** to create a topic without changing code; it will appear in the post editor and archive filters. Use **Remove** next to an unused topic to delete it. If a topic has notes, edit those notes and move them to another topic first. Keep at least one topic. To feature a post, open it in the editor and click **Feature on homepage**. Only one post is featured at a time; **Remove feature** leaves the homepage without a featured post. To remove a comment, sign in and open its article. Editor sessions expire after eight hours or when the server restarts. Posts support Markdown (including tables, task lists, and footnotes). Specify a language on a fenced code block (for example, `rust`) for syntax highlighting. Raw HTML is displayed as text, and unsafe URLs are removed. Comments remain plain text. Click **Reply** beneath a comment to start or continue a thread. Replies can nest up to five levels; moderating a parent comment preserves its replies.
 
 ## Configuration
 

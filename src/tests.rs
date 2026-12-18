@@ -487,6 +487,7 @@ async fn journal_reader_and_editor_workflows() {
         FEATURE.trim_start_matches("/blog/"),
         viewer.split_once('=').unwrap().1,
         None,
+        None,
     )
     .unwrap()
     .unwrap();
@@ -509,6 +510,9 @@ fn legacy_database_preserves_post_ids_and_discussions() {
     let legacy = schema[schema.find("CREATE TABLE IF NOT EXISTS posts").unwrap()..].replace(
         "topic TEXT NOT NULL REFERENCES topics(name) COLLATE NOCASE,",
         "topic TEXT NOT NULL CHECK (topic IN ('Life', 'Craft', 'Culture', 'Technology')), art INTEGER NOT NULL CHECK (art BETWEEN 0 AND 6),",
+    ).replace(
+        ",\n    parent_id INTEGER REFERENCES comments(id) ON DELETE CASCADE,\n    deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))",
+        "",
     );
     db.execute_batch(&legacy).unwrap();
     db.execute_batch("INSERT INTO posts(id,slug,title,excerpt,body,author,topic,art,published_at)
@@ -528,7 +532,7 @@ fn legacy_database_preserves_post_ids_and_discussions() {
         )
         .unwrap();
     assert_eq!(legacy_columns, 0);
-    let discussion = crate::posts::discussion(&db, "old-post", "visitor", None)
+    let discussion = crate::posts::discussion(&db, "old-post", "visitor", None, None)
         .unwrap()
         .unwrap();
     assert_eq!(discussion.article.card.topic, "Culture");
@@ -537,6 +541,12 @@ fn legacy_database_preserves_post_ids_and_discussions() {
     assert_eq!(discussion.comments[0].id, 19);
     assert_eq!(discussion.comments[0].vote, -1);
     assert_eq!(discussion.comments[0].body, "Still here");
+    assert!(discussion.comments[0].can_reply);
+    assert!(discussion.comments[0].replies.is_empty());
+    assert!(matches!(
+        crate::posts::comment(&db, "old-post", "Reader", "Reply after upgrade", Some(19)).unwrap(),
+        crate::posts::CommentWrite::Created(_)
+    ));
     assert!(crate::posts::add_topic(&db, "Rust").unwrap());
     db.execute("INSERT INTO posts(slug,title,excerpt,body,author,topic) VALUES ('new','New','Summary','Body','Author','Rust')", []).unwrap();
     assert_eq!(db.last_insert_rowid(), 101);
@@ -576,4 +586,172 @@ fn removed_default_topics_do_not_reappear_on_restart() {
     drop(db);
     let db = Blog::open(&path, false).unwrap();
     assert_eq!(topics(&db).unwrap(), ["Technology"]);
+}
+
+#[tokio::test]
+async fn replies_keep_their_thread_page_and_survive_parent_moderation() {
+    use crate::posts::{CommentWrite, comment};
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("threaded.sqlite3");
+    let db = Blog::open(&path, true).unwrap();
+    let slug = OTHER.trim_start_matches("/blog/");
+    let CommentWrite::Created(root) = comment(&db, slug, "Root author", "Root body", None).unwrap()
+    else {
+        panic!("expected root")
+    };
+    for _ in 0..30 {
+        assert!(matches!(
+            comment(&db, slug, "Another reader", "Newer thread", None).unwrap(),
+            CommentWrite::Created(_)
+        ));
+    }
+    let app = router(
+        Blog::new(db, Some(PASSWORD), false),
+        "http://127.0.0.1:8080".parse().unwrap(),
+    )
+    .unwrap();
+    let detail = get(&app, OTHER, "", MEDIA).await;
+    let viewer = cookie(&detail);
+    let initial = props(detail).await;
+    let csrf = initial["csrf"].as_str().unwrap();
+    assert_eq!(initial["discussion"]["pages"], 2);
+    let root_id = root.to_string();
+    let form = [
+        ("csrf", csrf),
+        ("parent", &root_id),
+        ("author", "Reply author"),
+        ("body", "First reply"),
+    ];
+    assert_eq!(
+        submit(&app, &format!("/api{FEATURE}/comments"), &viewer, &form)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let reply = submit(&app, &format!("/api{OTHER}/comments"), &viewer, &form).await;
+    assert_eq!(reply.status(), StatusCode::SEE_OTHER);
+    let location = reply.headers()[header::LOCATION].to_str().unwrap();
+    assert!(location.contains("notice=replied&focus="));
+    let location = location.split_once('#').unwrap().0;
+    let thread = props(get(&app, location, &viewer, MEDIA).await).await;
+    assert_eq!(thread["discussion"]["page"], 2);
+    assert_eq!(thread["discussion"]["comments"][0]["id"], root);
+    let mut parent = thread["discussion"]["comments"][0]["replies"][0]["id"]
+        .as_i64()
+        .unwrap();
+    let first_reply = parent;
+    for _ in 1..5 {
+        let form = [
+            ("csrf", csrf),
+            ("parent", &parent.to_string()),
+            ("author", "Nested reader"),
+            ("body", "Nested reply"),
+        ];
+        let res = submit(&app, &format!("/api{OTHER}/comments"), &viewer, &form).await;
+        assert_eq!(res.status(), StatusCode::SEE_OTHER);
+        parent = res.headers()[header::LOCATION]
+            .to_str()
+            .unwrap()
+            .split_once("#comment-")
+            .unwrap()
+            .1
+            .parse()
+            .unwrap();
+    }
+    let too_deep = [
+        ("csrf", csrf),
+        ("parent", &parent.to_string()),
+        ("author", "Deep reader"),
+        ("body", "Too deep"),
+    ];
+    assert_eq!(
+        submit(&app, &format!("/api{OTHER}/comments"), &viewer, &too_deep)
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let vote = submit(
+        &app,
+        &format!("/api{OTHER}/vote"),
+        &viewer,
+        &[
+            ("csrf", csrf),
+            ("comment", &first_reply.to_string()),
+            ("page", "1"),
+            ("value", "1"),
+        ],
+    )
+    .await;
+    assert_eq!(vote.status(), StatusCode::SEE_OTHER);
+    let destination = vote.headers()[header::LOCATION]
+        .to_str()
+        .unwrap()
+        .split_once('#')
+        .unwrap()
+        .0;
+    let updated = props(get(&app, destination, &viewer, MEDIA).await).await;
+    assert_eq!(updated["discussion"]["page"], 2);
+    assert_eq!(
+        updated["discussion"]["comments"][0]["replies"][0]["vote"],
+        1
+    );
+    let html = bytes(get(&app, destination, &viewer, "text/html").await).await;
+    let html = std::str::from_utf8(&html).unwrap();
+    assert!(html.contains("class=\"comment-replies\"") && html.contains("name=\"parent\""));
+    let login = submit(
+        &app,
+        "/api/editor/login",
+        &viewer,
+        &[("csrf", csrf), ("password", PASSWORD)],
+    )
+    .await;
+    let auth = format!("{viewer}; {}", cookie(&login));
+    let removed = submit(
+        &app,
+        &format!("/api/editor/posts/{slug}/comments/{root}/delete"),
+        &auth,
+        &[("csrf", csrf), ("page", "2")],
+    )
+    .await;
+    assert_eq!(removed.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        submit(&app, &format!("/api{OTHER}/comments"), &viewer, &form)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    drop(app);
+    let db = Blog::open(&path, true).unwrap();
+    let persisted = crate::posts::discussion(
+        &db,
+        slug,
+        viewer.split_once('=').unwrap().1,
+        None,
+        Some(first_reply),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(persisted.page, 2);
+    assert_eq!(persisted.article.card.comment_count, 35);
+    let removed = &persisted.comments[0];
+    assert!(
+        removed.deleted
+            && !removed.can_reply
+            && removed.author.is_empty()
+            && removed.body.is_empty()
+    );
+    assert_eq!(removed.replies[0].body, "First reply");
+    assert_eq!(removed.replies[0].vote, 1);
+    let mut leaf = &removed.replies[0];
+    while let Some(next) = leaf.replies.first() {
+        leaf = next;
+    }
+    assert!(!leaf.can_reply);
+    assert!(crate::posts::remove_post(&db, slug).unwrap());
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM comment_votes", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
 }

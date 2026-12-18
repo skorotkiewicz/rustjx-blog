@@ -308,6 +308,7 @@ pub async fn archive(page: Page, blog: Blog, query: ArchiveQuery, home: bool) ->
 #[derive(Default, Deserialize)]
 pub struct DiscussionQuery {
     pub comments: Option<i64>,
+    pub focus: Option<i64>,
     pub notice: Option<String>,
 }
 
@@ -323,7 +324,7 @@ pub async fn article(
     let csrf = csrf_token(&visitor);
     let fresh_cookie = fresh.then(|| visitor.clone());
     let Some(mut discussion) = blog
-        .db(move |db| posts::discussion(db, &slug, &visitor, query.comments))
+        .db(move |db| posts::discussion(db, &slug, &visitor, query.comments, query.focus))
         .await?
     else {
         return Ok(page.not_found().await);
@@ -336,6 +337,7 @@ pub async fn article(
     };
     let notice = match query.notice.as_deref() {
         Some("commented") => Some("Your comment is live."),
+        Some("replied") => Some("Your reply is live."),
         Some("published") => Some("Your note was published."),
         Some("saved") => Some("Changes saved."),
         Some("removed") => Some("Comment removed."),
@@ -443,6 +445,7 @@ struct CommentForm {
     csrf: String,
     author: String,
     body: String,
+    parent: Option<i64>,
 }
 
 fn valid_text(value: &str, max: usize) -> bool {
@@ -462,13 +465,29 @@ async fn add_comment(
             "Enter a name (1–60 characters) and a comment (1–1200 characters).",
         ));
     }
+    if form.parent.is_some_and(|id| id < 1) {
+        return Err(Error::bad("Choose a valid comment to reply to."));
+    }
     let key = slug.clone();
-    let id = blog
-        .db(move |db| posts::comment(db, &key, form.author.trim(), form.body.trim()))
-        .await?
-        .ok_or_else(Error::missing)?;
+    let created = blog
+        .db(move |db| posts::comment(db, &key, form.author.trim(), form.body.trim(), form.parent))
+        .await?;
+    let id = match created {
+        posts::CommentWrite::Created(id) => id,
+        posts::CommentWrite::Missing => return Err(Error::missing()),
+        posts::CommentWrite::DepthLimit => {
+            return Err(Error::bad(
+                "This thread has reached the maximum reply depth.",
+            ));
+        }
+    };
+    let notice = if form.parent.is_some() {
+        "replied"
+    } else {
+        "commented"
+    };
     Ok(redirect(&format!(
-        "/blog/{slug}?notice=commented#comment-{id}"
+        "/blog/{slug}?notice={notice}&focus={id}#comment-{id}"
     )))
 }
 
@@ -498,10 +517,11 @@ async fn vote(
         return Err(Error::missing());
     }
     let page = form.page.unwrap_or(1).max(1);
-    let anchor = form
-        .comment
-        .map_or_else(|| "post-vote".into(), |id| format!("comment-{id}"));
-    Ok(redirect(&format!("/blog/{slug}?comments={page}#{anchor}")))
+    let target = match form.comment {
+        Some(id) => format!("/blog/{slug}?comments={page}&focus={id}#comment-{id}"),
+        None => format!("/blog/{slug}?comments={page}#post-vote"),
+    };
+    Ok(redirect(&target))
 }
 
 #[derive(Deserialize)]
@@ -730,11 +750,17 @@ async fn delete_post(
     Ok(redirect("/editor?notice=deleted"))
 }
 
+#[derive(Deserialize)]
+struct DeleteCommentForm {
+    csrf: String,
+    page: Option<i64>,
+}
+
 async fn delete_comment(
     Extension(blog): Extension<Blog>,
     Path((slug, id)): Path<(String, i64)>,
     headers: HeaderMap,
-    Form(form): Form<Protected>,
+    Form(form): Form<DeleteCommentForm>,
 ) -> Result<Response> {
     blog.require_editor(&headers, &form.csrf)?;
     let key = slug.clone();
@@ -744,5 +770,8 @@ async fn delete_comment(
     {
         return Err(Error::missing());
     }
-    Ok(redirect(&format!("/blog/{slug}?notice=removed#discussion")))
+    let page = form.page.unwrap_or(1).max(1);
+    Ok(redirect(&format!(
+        "/blog/{slug}?comments={page}&notice=removed#discussion"
+    )))
 }

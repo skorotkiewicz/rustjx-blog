@@ -1,8 +1,11 @@
+use std::collections::HashMap;
+
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
 const PAGE_SIZE: i64 = 9;
 const COMMENT_PAGE_SIZE: i64 = 30;
+const MAX_REPLY_DEPTH: i64 = 5;
 
 #[derive(Debug, Deserialize)]
 pub struct PostForm {
@@ -44,6 +47,9 @@ pub struct Comment {
     pub created_at: String,
     pub score: i64,
     pub vote: i64,
+    pub deleted: bool,
+    pub can_reply: bool,
+    pub replies: Vec<Comment>,
 }
 
 #[derive(Default, Deserialize)]
@@ -80,7 +86,7 @@ pub struct Discussion {
 const CARD_COLUMNS: &str = "p.slug, p.title, p.excerpt, p.author, p.topic,
     p.published_at, p.body,
     coalesce((SELECT sum(value) FROM post_votes WHERE post_id=p.id), 0) AS score,
-    (SELECT count(*) FROM comments WHERE post_id=p.id) AS comment_count";
+    (SELECT count(*) FROM comments WHERE post_id=p.id AND deleted=0) AS comment_count";
 
 fn card(row: &Row<'_>) -> rusqlite::Result<Card> {
     let body = row.get_ref(6)?.as_str()?;
@@ -110,6 +116,21 @@ pub fn prepare(db: &mut Connection) -> rusqlite::Result<()> {
         }
         tx.commit()?;
     }
+    migrate_posts(db)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let has_replies: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('comments') WHERE name='parent_id')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_replies {
+        tx.execute_batch(include_str!("migrations/002_comment_replies.sql"))?;
+    }
+    tx.execute_batch("CREATE INDEX IF NOT EXISTS comments_by_thread ON comments(post_id,parent_id,id DESC); DROP INDEX IF EXISTS comments_by_post;")?;
+    tx.commit()
+}
+
+fn migrate_posts(db: &mut Connection) -> rusqlite::Result<()> {
     let legacy: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('posts') WHERE name='art')",
         [],
@@ -293,45 +314,99 @@ pub fn article(db: &Connection, slug: &str, visitor: &str) -> rusqlite::Result<O
     ).optional()
 }
 
+fn post_id(db: &Connection, slug: &str) -> rusqlite::Result<Option<i64>> {
+    db.query_row("SELECT id FROM posts WHERE slug=?1", [slug], |r| r.get(0))
+        .optional()
+}
+
+/// Returns the top-level comment and the number of edges from the target to it.
+fn thread_root(db: &Connection, post: i64, target: i64) -> rusqlite::Result<Option<(i64, i64)>> {
+    db.query_row(
+        "WITH RECURSIVE path(id,parent_id,depth) AS (
+        SELECT id,parent_id,0 FROM comments WHERE post_id=?1 AND id=?2
+        UNION ALL
+        SELECT c.id,c.parent_id,p.depth+1 FROM path p JOIN comments c ON c.id=p.parent_id
+        WHERE c.post_id=?1 AND p.depth<?3
+    ) SELECT id,depth FROM path WHERE parent_id IS NULL",
+        params![post, target, MAX_REPLY_DEPTH],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+}
+
 pub fn discussion(
     db: &Connection,
     slug: &str,
     visitor: &str,
     page: Option<i64>,
+    focus: Option<i64>,
 ) -> rusqlite::Result<Option<Discussion>> {
     let Some(article) = article(db, slug, visitor)? else {
         return Ok(None);
     };
-    let count = article.card.comment_count;
-    let pages = (count / COMMENT_PAGE_SIZE + i64::from(count % COMMENT_PAGE_SIZE != 0)).max(1);
-    let page = page.unwrap_or(1).clamp(1, pages);
-    let mut statement = db.prepare(
-        "SELECT c.id, c.author, c.body, c.created_at,
-        coalesce((SELECT sum(value) FROM comment_votes WHERE comment_id=c.id), 0),
-        coalesce((SELECT value FROM comment_votes WHERE comment_id=c.id AND visitor=?2), 0)
-        FROM comments c JOIN posts p ON p.id=c.post_id WHERE p.slug=?1
-        ORDER BY c.id DESC LIMIT ?3 OFFSET ?4",
+    let Some(post) = post_id(db, slug)? else {
+        return Ok(None);
+    };
+    let count: i64 = db.query_row(
+        "SELECT count(*) FROM comments WHERE post_id=?1 AND parent_id IS NULL",
+        [post],
+        |r| r.get(0),
     )?;
-    let comments = statement
-        .query_map(
-            params![
-                slug,
-                visitor,
-                COMMENT_PAGE_SIZE,
-                (page - 1) * COMMENT_PAGE_SIZE
-            ],
-            |row| {
-                Ok(Comment {
-                    id: row.get(0)?,
-                    author: row.get(1)?,
-                    body: row.get(2)?,
-                    created_at: row.get(3)?,
-                    score: row.get(4)?,
-                    vote: row.get(5)?,
-                })
-            },
-        )?
-        .collect::<rusqlite::Result<_>>()?;
+    let pages = (count / COMMENT_PAGE_SIZE + i64::from(count % COMMENT_PAGE_SIZE != 0)).max(1);
+    let mut page = page.unwrap_or(1).clamp(1, pages);
+    if let Some(target) = focus
+        && let Some((root, _)) = thread_root(db, post, target)?
+    {
+        let newer: i64 = db.query_row(
+            "SELECT count(*) FROM comments WHERE post_id=?1 AND parent_id IS NULL AND id>?2",
+            params![post, root],
+            |r| r.get(0),
+        )?;
+        page = newer / COMMENT_PAGE_SIZE + 1;
+    }
+    let mut statement = db.prepare("WITH RECURSIVE thread(id,depth) AS (
+        SELECT id,0 FROM (SELECT id FROM comments WHERE post_id=?1 AND parent_id IS NULL ORDER BY id DESC LIMIT ?3 OFFSET ?4)
+        UNION ALL
+        SELECT c.id,t.depth+1 FROM thread t JOIN comments c ON c.post_id=?1 AND c.parent_id=t.id WHERE t.depth<?5
+    )
+    SELECT c.id,c.author,c.body,c.created_at,c.parent_id,c.deleted,t.depth,
+        coalesce((SELECT sum(value) FROM comment_votes WHERE comment_id=c.id),0),
+        coalesce((SELECT value FROM comment_votes WHERE comment_id=c.id AND visitor=?2),0)
+    FROM thread t JOIN comments c ON c.id=t.id ORDER BY c.id DESC")?;
+    let mut rows = statement.query(params![
+        post,
+        visitor,
+        COMMENT_PAGE_SIZE,
+        (page - 1) * COMMENT_PAGE_SIZE,
+        MAX_REPLY_DEPTH
+    ])?;
+    let mut children = HashMap::<i64, Vec<Comment>>::new();
+    let mut comments = Vec::new();
+    // Parents are created first and have smaller IDs. Walk backwards so each
+    // comment's children are ready before the comment is attached to its parent.
+    while let Some(row) = rows.next()? {
+        let id = row.get(0)?;
+        let deleted: bool = row.get(5)?;
+        let depth: i64 = row.get(6)?;
+        let mut replies = children.remove(&id).unwrap_or_default();
+        replies.reverse();
+        let comment = Comment {
+            id,
+            author: row.get(1)?,
+            body: row.get(2)?,
+            created_at: row.get(3)?,
+            deleted,
+            can_reply: !deleted && depth < MAX_REPLY_DEPTH,
+            score: row.get(7)?,
+            vote: row.get(8)?,
+            replies,
+        };
+        if let Some(parent) = row.get::<_, Option<i64>>(4)? {
+            children.entry(parent).or_default().push(comment);
+        } else {
+            comments.push(comment);
+        }
+    }
     Ok(Some(Discussion {
         article,
         comments,
@@ -340,13 +415,44 @@ pub fn discussion(
     }))
 }
 
+pub enum CommentWrite {
+    Created(i64),
+    Missing,
+    DepthLimit,
+}
+
 pub fn comment(
     db: &Connection,
     slug: &str,
     author: &str,
     body: &str,
-) -> rusqlite::Result<Option<i64>> {
-    db.query_row("INSERT INTO comments(post_id, author, body) SELECT id, ?2, ?3 FROM posts WHERE slug=?1 RETURNING id", params![slug, author, body], |r| r.get(0)).optional()
+    parent: Option<i64>,
+) -> rusqlite::Result<CommentWrite> {
+    let Some(post) = post_id(db, slug)? else {
+        return Ok(CommentWrite::Missing);
+    };
+    if let Some(parent) = parent {
+        let available: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM comments WHERE id=?1 AND post_id=?2 AND deleted=0)",
+            params![parent, post],
+            |r| r.get(0),
+        )?;
+        if !available {
+            return Ok(CommentWrite::Missing);
+        }
+        let Some((_, depth)) = thread_root(db, post, parent)? else {
+            return Ok(CommentWrite::Missing);
+        };
+        if depth >= MAX_REPLY_DEPTH {
+            return Ok(CommentWrite::DepthLimit);
+        }
+    }
+    db.query_row(
+        "INSERT INTO comments(post_id,author,body,parent_id) VALUES (?1,?2,?3,?4) RETURNING id",
+        params![post, author, body, parent],
+        |r| r.get(0),
+    )
+    .map(CommentWrite::Created)
 }
 
 pub fn vote(
@@ -358,7 +464,7 @@ pub fn vote(
 ) -> rusqlite::Result<bool> {
     let (table, key, id) = match comment {
         Some(comment) => ("comment_votes", "comment_id", db.query_row(
-            "SELECT c.id FROM comments c JOIN posts p ON p.id=c.post_id WHERE p.slug=?1 AND c.id=?2", params![slug, comment], |r| r.get::<_, i64>(0),
+            "SELECT c.id FROM comments c JOIN posts p ON p.id=c.post_id WHERE p.slug=?1 AND c.id=?2 AND c.deleted=0", params![slug, comment], |r| r.get::<_, i64>(0),
         ).optional()?),
         None => ("post_votes", "post_id", db.query_row("SELECT id FROM posts WHERE slug=?1", [slug], |r| r.get(0)).optional()?),
     };
@@ -381,10 +487,30 @@ pub fn vote(
 }
 
 pub fn remove_comment(db: &Connection, slug: &str, id: i64) -> rusqlite::Result<bool> {
-    Ok(db.execute(
-        "DELETE FROM comments WHERE id=?2 AND post_id=(SELECT id FROM posts WHERE slug=?1)",
-        params![slug, id],
-    )? == 1)
+    let tx = db.unchecked_transaction()?;
+    let Some((post, parent, has_replies)) = tx.query_row(
+        "SELECT c.post_id,c.parent_id,EXISTS(SELECT 1 FROM comments WHERE post_id=c.post_id AND parent_id=c.id)
+         FROM comments c JOIN posts p ON p.id=c.post_id WHERE p.slug=?1 AND c.id=?2 AND c.deleted=0", params![slug,id],
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, bool>(2)?)),
+    ).optional()? else { return Ok(false) };
+    if has_replies {
+        tx.execute(
+            "UPDATE comments SET deleted=1,author='',body='' WHERE id=?1",
+            [id],
+        )?;
+        tx.execute("DELETE FROM comment_votes WHERE comment_id=?1", [id])?;
+    } else {
+        tx.execute("DELETE FROM comments WHERE id=?1", [id])?;
+        let mut parent = parent;
+        // A removed ancestor is only needed while it still has replies.
+        while let Some(id) = parent {
+            parent = tx.query_row("DELETE FROM comments WHERE id=?1 AND post_id=?2 AND deleted=1
+                AND NOT EXISTS(SELECT 1 FROM comments WHERE post_id=?2 AND parent_id=?1) RETURNING parent_id",
+                params![id,post], |r| r.get::<_, Option<i64>>(0)).optional()?.flatten();
+        }
+    }
+    tx.commit()?;
+    Ok(true)
 }
 
 pub fn remove_post(db: &Connection, slug: &str) -> rusqlite::Result<bool> {

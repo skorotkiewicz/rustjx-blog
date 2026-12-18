@@ -21,9 +21,10 @@ CREATE TABLE IF NOT EXISTS comments (
     post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
     author TEXT NOT NULL,
     body TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    parent_id INTEGER REFERENCES comments(id) ON DELETE CASCADE,
+    deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))
 );
-CREATE INDEX IF NOT EXISTS comments_by_post ON comments(post_id, id DESC);
 CREATE TABLE IF NOT EXISTS post_votes (
     post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
     visitor TEXT NOT NULL,

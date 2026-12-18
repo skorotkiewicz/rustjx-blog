@@ -5,7 +5,10 @@ export type Note = {
   published_at: string; minutes: number; score: number; comment_count: number;
 };
 export type Article = Note & { body: string; vote: number };
-export type Comment = { id: number; author: string; body: string; created_at: string; score: number; vote: number };
+export type Comment = {
+  id: number; author: string; body: string; created_at: string; score: number; vote: number;
+  deleted: boolean; can_reply: boolean; replies: Comment[];
+};
 export type Archive = {
   notes: Note[]; feature: Note | null; topic: string; q: string; sort: "top" | "latest";
   page: number; pages: number; count: number;

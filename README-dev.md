@@ -104,6 +104,8 @@ git push origin v0.1.1
 
 Tags beginning with `v` trigger a release after all six packaged builds pass their startup checks. Tags such as `v0.2.0-rc.1` produce prereleases. The workflow can also be run manually to build artifacts without publishing.
 
+On the `fs` branch, you can run `just add-tag` after committing the updated `Cargo.toml` version. It reads the version from the committed `Cargo.toml`, pushes `fs`, and creates and pushes an annotated `v<version>` tag. Staged and unstaged changes are not included. `just remove-tag v0.1.1` deletes that tag locally and on `origin`; omit the tag to choose with `fzf`. Removing a tag does not roll back an already-published release or AUR package.
+
 ### Arch Linux / AUR
 
 The [`rustjx-blog-bin` PKGBUILD](arch/PKGBUILD) installs the prebuilt Linux binary as `/usr/bin/rustjx-blog` on x86-64 or ARM64. The checked-in PKGBUILD is a template. To build it locally, install `base-devel` and `pacman-contrib`, set `pkgver` to a published version whose release archive includes the systemd templates (without the `v` prefix), then run as a regular user:

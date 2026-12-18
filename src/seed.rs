@@ -7,9 +7,13 @@ pub fn once(db: &mut Connection) -> rusqlite::Result<()> {
         [],
     )? == 1
     {
-        for (index, (slug, title, excerpt, body, topic, day)) in NOTES.into_iter().enumerate() {
-            tx.execute("INSERT INTO posts(slug,title,excerpt,body,author,topic,art,published_at) VALUES (?1,?2,?3,?4,'Ellis Reed',?5,?6,?7)",
-                params![slug, title, excerpt, body, topic, index as i64, format!("{day}T12:00:00Z")])?;
+        for (slug, title, excerpt, body, topic, day) in NOTES {
+            tx.execute(
+                "INSERT INTO topics(name) VALUES (?1) ON CONFLICT(name) DO NOTHING",
+                [topic],
+            )?;
+            tx.execute("INSERT INTO posts(slug,title,excerpt,body,author,topic,published_at) VALUES (?1,?2,?3,?4,'Ellis Reed',?5,?6)",
+                params![slug, title, excerpt, body, topic, format!("{day}T12:00:00Z")])?;
         }
         tx.execute("INSERT INTO comments(post_id,author,body,created_at)
             SELECT id,'Sam Rivera','I tried this on my walk home today. Turns out there is a fig tree on a street I have walked down for six years. Thanks for the reminder.','2026-06-08T12:00:00Z'

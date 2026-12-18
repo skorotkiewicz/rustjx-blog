@@ -1,4 +1,3 @@
-import { Art } from "../../components/art";
 import { Icon, NoteDate, NoteMeta, Pagination, type Article, type Comment } from "../../components/common";
 
 type Props = {
@@ -40,7 +39,6 @@ export default function Post({ discussion, csrf, canEdit, notice }: Props) {
         <NoteMeta note={article} author/>
         {canEdit && <a className="text-link editor-shortcut" href={`/editor?post=${slug}`}>Edit this note <Icon name="external" size={16}/></a>}
       </header>
-      <figure className="article-art"><Art variant={article.art}/></figure>
       <div className="reading">
         <ArticleBody body={article.body}/>
         <div className="article-actions" id="post-vote">

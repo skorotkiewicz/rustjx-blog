@@ -80,11 +80,10 @@ async fn journal_reader_and_editor_workflows() {
     let home = get(&app, "/", "", "text/html").await;
     assert_eq!(home.status(), StatusCode::OK);
     let home = bytes(home).await;
-    assert!(
-        std::str::from_utf8(&home)
-            .unwrap()
-            .contains("The quiet work of paying attention")
-    );
+    let home = std::str::from_utf8(&home).unwrap();
+    assert!(home.contains("The quiet work of paying attention"));
+    assert!(home.contains("class=\"note-list\""));
+    assert!(!home.contains("<figure") && !home.contains("<img"));
     assert_eq!(
         get(&app, "/blog/not-a-post", "", "text/html")
             .await
@@ -101,6 +100,7 @@ async fn journal_reader_and_editor_workflows() {
     let detail = props(detail).await;
     let csrf = detail["csrf"].as_str().unwrap();
     assert_eq!(detail["discussion"]["article"]["score"], 0);
+    assert!(detail["discussion"]["article"].get("art").is_none());
     let second = get(&app, FEATURE, "", MEDIA).await;
     let viewer2 = cookie(&second);
     let session2 = props(second).await;
@@ -149,6 +149,7 @@ async fn journal_reader_and_editor_workflows() {
     assert_eq!(new["discussion"]["article"]["comment_count"], 2);
     let html = bytes(get(&app, FEATURE, &viewer, "text/html").await).await;
     let html = std::str::from_utf8(&html).unwrap();
+    assert!(!html.contains("<figure") && !html.contains("<img"));
     assert!(!html.contains("<script>alert(1)</script>"));
     assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     for value in ["1", "1", "-1", "0", "1"] {
@@ -192,8 +193,7 @@ async fn journal_reader_and_editor_workflows() {
         ("excerpt", "A test summary."),
         ("body", "First paragraph."),
         ("author", "The editor"),
-        ("topic", "Craft"),
-        ("art", "5"),
+        ("topic", "Rust & Tools"),
         ("csrf", csrf),
     ];
     assert_eq!(
@@ -211,11 +211,107 @@ async fn journal_reader_and_editor_workflows() {
     .await;
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
     let auth = format!("{viewer}; {}", cookie(&login));
+    let topic_form = [("csrf", csrf), ("name", " Rust & Tools ")];
+    let topics_url = "/api/editor/topics";
+    assert_eq!(
+        submit(&app, topics_url, &viewer, &topic_form)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        submit(
+            &app,
+            topics_url,
+            &auth,
+            &[("csrf", csrf2), ("name", "Other")]
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        submit(&app, topics_url, &auth, &[("csrf", csrf), ("name", " ")])
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        submit(&app, "/api/editor/publish", &auth, &form)
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let add_topic = submit(&app, topics_url, &auth, &topic_form).await;
+    assert_eq!(add_topic.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        add_topic.headers()[header::LOCATION],
+        "/editor?notice=topic-added#topics"
+    );
+    let duplicate = submit(
+        &app,
+        topics_url,
+        &auth,
+        &[("csrf", csrf), ("name", "rust & tools")],
+    )
+    .await;
+    assert_eq!(
+        duplicate.headers()[header::LOCATION],
+        "/editor?notice=topic-exists#topics"
+    );
+    let editor = props(get(&app, "/editor?notice=topic-added", &auth, MEDIA).await).await;
+    assert!(
+        editor["topics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|topic| topic["name"] == "Rust & Tools")
+    );
+    assert!(editor["topicNotice"].is_string());
+    let remove_url = "/api/editor/topics/remove";
+    let temporary = [("csrf", csrf), ("name", "Temporary")];
+    assert_eq!(
+        submit(&app, topics_url, &auth, &temporary).await.status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        submit(&app, remove_url, &viewer, &temporary).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        submit(
+            &app,
+            remove_url,
+            &auth,
+            &[("csrf", csrf2), ("name", "Temporary")]
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    let removed = submit(&app, remove_url, &auth, &temporary).await;
+    assert_eq!(
+        removed.headers()[header::LOCATION],
+        "/editor?notice=topic-removed#topics"
+    );
+    let archive = props(get(&app, "/blog", "", MEDIA).await).await;
+    assert!(
+        !archive["topics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|name| name == "Temporary")
+    );
     let publish = submit(&app, "/api/editor/publish", &auth, &form).await;
     assert_eq!(publish.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         publish.headers()[header::LOCATION],
         "/blog/test-post?notice=published"
+    );
+    let in_use = submit(&app, remove_url, &auth, &topic_form).await;
+    assert_eq!(
+        in_use.headers()[header::LOCATION],
+        "/editor?notice=topic-in-use#topics"
     );
     let duplicate = submit(&app, "/api/editor/publish", &auth, &form).await;
     assert_eq!(
@@ -232,6 +328,16 @@ async fn journal_reader_and_editor_workflows() {
     let article = props(get(&app, "/blog/test-post", &auth, MEDIA).await).await;
     assert_eq!(article["discussion"]["article"]["title"], "Edited post");
     assert_eq!(article["canEdit"], true);
+    let filtered = props(get(&app, "/blog?topic=rust%20%26%20tools", "", MEDIA).await).await;
+    assert_eq!(filtered["archive"]["count"], 2);
+    assert_eq!(filtered["archive"]["topic"], "Rust & Tools");
+    assert!(
+        filtered["topics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|name| name == "Rust & Tools")
+    );
 
     assert_eq!(
         submit(
@@ -277,6 +383,12 @@ async fn journal_reader_and_editor_workflows() {
 
     drop(app);
     let db = Blog::open(&db_path, true).unwrap();
+    assert!(
+        crate::posts::topics(&db)
+            .unwrap()
+            .iter()
+            .any(|name| name == "Rust & Tools")
+    );
     let remaining = crate::posts::archive(&db, Default::default(), false).unwrap();
     assert_eq!(remaining.count, 8);
     let discussion = crate::posts::discussion(
@@ -295,4 +407,82 @@ async fn journal_reader_and_editor_workflows() {
             .unwrap(),
         0
     );
+}
+
+#[test]
+fn legacy_database_preserves_post_ids_and_discussions() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("legacy.sqlite3");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let schema = include_str!("schema.sql");
+    let legacy = schema[schema.find("CREATE TABLE IF NOT EXISTS posts").unwrap()..].replace(
+        "topic TEXT NOT NULL REFERENCES topics(name) COLLATE NOCASE,",
+        "topic TEXT NOT NULL CHECK (topic IN ('Life', 'Craft', 'Culture', 'Technology')), art INTEGER NOT NULL CHECK (art BETWEEN 0 AND 6),",
+    );
+    db.execute_batch(&legacy).unwrap();
+    db.execute_batch("INSERT INTO posts(id,slug,title,excerpt,body,author,topic,art,published_at)
+            VALUES (11,'old-post','Old title','Old summary','Old body','Reader','Culture',3,'2025-01-02T03:04:05Z'),
+                   (100,'deleted','Deleted','Old summary','Old body','Reader','Culture',3,'2025-01-02T03:04:05Z');
+        DELETE FROM posts WHERE id=100;
+        INSERT INTO comments(id,post_id,author,body) VALUES (19,11,'Commenter','Still here');
+        INSERT INTO post_votes VALUES (11,'visitor',1);
+        INSERT INTO comment_votes VALUES (19,'visitor',-1);").unwrap();
+    drop(db);
+    let db = Blog::open(&path, false).unwrap();
+    let legacy_columns = db
+        .query_row(
+            "SELECT count(*) FROM pragma_table_info('posts') WHERE name='art'",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap();
+    assert_eq!(legacy_columns, 0);
+    let discussion = crate::posts::discussion(&db, "old-post", "visitor", None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(discussion.article.card.topic, "Culture");
+    assert_eq!(discussion.article.card.published_at, "2025-01-02T03:04:05Z");
+    assert_eq!(discussion.article.vote, 1);
+    assert_eq!(discussion.comments[0].id, 19);
+    assert_eq!(discussion.comments[0].vote, -1);
+    assert_eq!(discussion.comments[0].body, "Still here");
+    assert!(crate::posts::add_topic(&db, "Rust").unwrap());
+    db.execute("INSERT INTO posts(slug,title,excerpt,body,author,topic) VALUES ('new','New','Summary','Body','Author','Rust')", []).unwrap();
+    assert_eq!(db.last_insert_rowid(), 101);
+    db.execute("DELETE FROM posts WHERE id=11", []).unwrap();
+    for table in ["comments", "post_votes", "comment_votes"] {
+        assert_eq!(
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+    drop(db);
+    let db = Blog::open(&path, false).unwrap();
+    assert_eq!(
+        crate::posts::topic_name(&db, "rust").unwrap().as_deref(),
+        Some("Rust")
+    );
+}
+
+#[test]
+fn removed_default_topics_do_not_reappear_on_restart() {
+    use crate::posts::{TopicRemoval, remove_topic, topics};
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("topics.sqlite3");
+    let db = Blog::open(&path, false).unwrap();
+    for name in ["Life", "Craft", "Culture"] {
+        assert!(matches!(
+            remove_topic(&db, name).unwrap(),
+            TopicRemoval::Removed
+        ));
+    }
+    assert!(matches!(
+        remove_topic(&db, "Technology").unwrap(),
+        TopicRemoval::Last
+    ));
+    drop(db);
+    let db = Blog::open(&path, false).unwrap();
+    assert_eq!(topics(&db).unwrap(), ["Technology"]);
 }

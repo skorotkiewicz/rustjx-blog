@@ -85,8 +85,7 @@ impl Blog {
             .map_err(io::Error::other)?;
         db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;")
             .map_err(io::Error::other)?;
-        db.execute_batch(include_str!("schema.sql"))
-            .map_err(io::Error::other)?;
+        posts::prepare(&mut db).map_err(io::Error::other)?;
         if with_seed {
             seed::once(&mut db).map_err(io::Error::other)?;
         }
@@ -251,6 +250,14 @@ pub fn mount(app: App) -> App {
         post(logout).layer(DefaultBodyLimit::max(1024)),
     )
     .api(
+        "/api/editor/topics",
+        post(add_topic).layer(DefaultBodyLimit::max(1024)),
+    )
+    .api(
+        "/api/editor/topics/remove",
+        post(remove_topic).layer(DefaultBodyLimit::max(1024)),
+    )
+    .api(
         "/api/editor/publish",
         post(publish).layer(DefaultBodyLimit::max(300 * 1024)),
     )
@@ -269,7 +276,9 @@ pub fn mount(app: App) -> App {
 }
 
 pub async fn archive(page: Page, blog: Blog, query: ArchiveQuery, home: bool) -> Result<Response> {
-    let archive = blog.db(move |db| posts::archive(db, query, home)).await?;
+    let (archive, topics) = blog
+        .db(move |db| Ok((posts::archive(db, query, home)?, posts::topics(db)?)))
+        .await?;
     let title = if home {
         "Margin Notes — An independent journal"
     } else {
@@ -279,7 +288,7 @@ pub async fn archive(page: Page, blog: Blog, query: ArchiveQuery, home: bool) ->
         .session_independent()
         .cache_control(NO_STORE)
         .render(
-            json!({ "archive": archive, "home": home, "topics": posts::TOPICS }),
+            json!({ "archive": archive, "home": home, "topics": topics }),
             Metadata {
                 title: Some(title.into()),
                 description: Some(
@@ -375,6 +384,24 @@ pub async fn editor(
     } else {
         None
     };
+    let topics = if signed_in {
+        blog.db(posts::topic_usage).await?
+    } else {
+        Vec::new()
+    };
+    let topic_notice = match query.notice.as_deref() {
+        Some("topic-added") => Some("Topic added. You can now select it when writing a note."),
+        Some("topic-exists") => Some("That topic already exists."),
+        Some("topic-removed") => Some("Topic removed."),
+        Some("topic-missing") => Some("That topic no longer exists."),
+        Some("topic-in-use") => {
+            Some("Move the notes in that topic to another topic before removing it.")
+        }
+        Some("topic-last") => {
+            Some("Keep at least one topic. Add another before removing this one.")
+        }
+        _ => None,
+    };
     let notice = match query.notice.as_deref() {
         Some("login") => Some("That password didn’t match."),
         Some("deleted") => Some("Note deleted."),
@@ -385,7 +412,7 @@ pub async fn editor(
         .render(
             json!({
                 "enabled": enabled, "signedIn": signed_in, "post": selected, "archive": archive,
-                "csrf": csrf_token(&visitor), "topics": posts::TOPICS, "notice": notice,
+                "csrf": csrf_token(&visitor), "topics": topics, "notice": notice, "topicNotice": topic_notice,
             }),
             Metadata {
                 robots: Some("noindex".into()),
@@ -573,7 +600,7 @@ async fn edit(
 async fn save(
     blog: Blog,
     headers: HeaderMap,
-    form: PostForm,
+    mut form: PostForm,
     existing: Option<String>,
 ) -> Result<Response> {
     blog.require_editor(&headers, &form.csrf)?;
@@ -581,11 +608,9 @@ async fn save(
         || !valid_text(&form.excerpt, 320)
         || !valid_text(&form.body, 20000)
         || !valid_text(&form.author, 60)
-        || !posts::TOPICS.contains(&form.topic.as_str())
-        || !(0..=6).contains(&form.art)
     {
         return Err(Error::bad(
-            "Check the title, summary, body, author, topic, and artwork before saving.",
+            "Check the title, summary, body, and author before saving.",
         ));
     }
     let notice = if existing.is_some() {
@@ -594,10 +619,62 @@ async fn save(
         "published"
     };
     let slug = blog
-        .db(move |db| posts::save(db, existing, form))
-        .await?
-        .ok_or_else(Error::missing)?;
+        .db(move |db| {
+            let Some(topic) = posts::topic_name(db, form.topic.trim())? else {
+                return Ok(Err(Error::bad(
+                    "Select an existing topic or add one in the editor first.",
+                )));
+            };
+            form.topic = topic;
+            Ok(posts::save(db, existing, form)?.ok_or_else(Error::missing))
+        })
+        .await??;
     Ok(redirect(&format!("/blog/{slug}?notice={notice}")))
+}
+
+#[derive(Deserialize)]
+struct TopicForm {
+    csrf: String,
+    name: String,
+}
+
+async fn add_topic(
+    Extension(blog): Extension<Blog>,
+    headers: HeaderMap,
+    Form(form): Form<TopicForm>,
+) -> Result<Response> {
+    blog.require_editor(&headers, &form.csrf)?;
+    if !valid_text(&form.name, 40) || form.name.chars().any(char::is_control) {
+        return Err(Error::bad(
+            "Use a topic name between 1 and 40 characters, on a single line.",
+        ));
+    }
+    let created = blog
+        .db(move |db| posts::add_topic(db, form.name.trim()))
+        .await?;
+    Ok(redirect(if created {
+        "/editor?notice=topic-added#topics"
+    } else {
+        "/editor?notice=topic-exists#topics"
+    }))
+}
+
+async fn remove_topic(
+    Extension(blog): Extension<Blog>,
+    headers: HeaderMap,
+    Form(form): Form<TopicForm>,
+) -> Result<Response> {
+    blog.require_editor(&headers, &form.csrf)?;
+    let result = blog
+        .db(move |db| posts::remove_topic(db, form.name.trim()))
+        .await?;
+    let notice = match result {
+        posts::TopicRemoval::Removed => "topic-removed",
+        posts::TopicRemoval::Missing => "topic-missing",
+        posts::TopicRemoval::InUse => "topic-in-use",
+        posts::TopicRemoval::Last => "topic-last",
+    };
+    Ok(redirect(&format!("/editor?notice={notice}#topics")))
 }
 
 async fn delete_post(

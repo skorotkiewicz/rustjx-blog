@@ -1,3 +1,6 @@
+CREATE TABLE IF NOT EXISTS topics (
+    name TEXT PRIMARY KEY COLLATE NOCASE
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS posts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     slug TEXT NOT NULL UNIQUE,
@@ -5,8 +8,7 @@ CREATE TABLE IF NOT EXISTS posts (
     excerpt TEXT NOT NULL,
     body TEXT NOT NULL,
     author TEXT NOT NULL,
-    topic TEXT NOT NULL CHECK (topic IN ('Life', 'Craft', 'Culture', 'Technology')),
-    art INTEGER NOT NULL CHECK (art BETWEEN 0 AND 6),
+    topic TEXT NOT NULL REFERENCES topics(name) COLLATE NOCASE,
     published_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS posts_by_date ON posts(published_at DESC, id DESC);

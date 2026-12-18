@@ -1,7 +1,6 @@
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
-pub const TOPICS: [&str; 4] = ["Life", "Craft", "Culture", "Technology"];
 const PAGE_SIZE: i64 = 9;
 const COMMENT_PAGE_SIZE: i64 = 30;
 
@@ -13,7 +12,6 @@ pub struct PostForm {
     pub body: String,
     pub author: String,
     pub topic: String,
-    pub art: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -23,7 +21,6 @@ pub struct Card {
     pub excerpt: String,
     pub author: String,
     pub topic: String,
-    pub art: i64,
     pub published_at: String,
     pub minutes: usize,
     pub score: i64,
@@ -79,32 +76,138 @@ pub struct Discussion {
     pub pages: i64,
 }
 
-const CARD_COLUMNS: &str = "p.slug, p.title, p.excerpt, p.author, p.topic, p.art,
+const CARD_COLUMNS: &str = "p.slug, p.title, p.excerpt, p.author, p.topic,
     p.published_at, p.body,
     coalesce((SELECT sum(value) FROM post_votes WHERE post_id=p.id), 0) AS score,
     (SELECT count(*) FROM comments WHERE post_id=p.id) AS comment_count";
 
 fn card(row: &Row<'_>) -> rusqlite::Result<Card> {
-    let body = row.get_ref(7)?.as_str()?;
+    let body = row.get_ref(6)?.as_str()?;
     Ok(Card {
         slug: row.get(0)?,
         title: row.get(1)?,
         excerpt: row.get(2)?,
         author: row.get(3)?,
         topic: row.get(4)?,
-        art: row.get(5)?,
-        published_at: row.get(6)?,
+        published_at: row.get(5)?,
         minutes: body.split_whitespace().count().div_ceil(220).max(1),
-        score: row.get(8)?,
-        comment_count: row.get(9)?,
+        score: row.get(7)?,
+        comment_count: row.get(8)?,
+    })
+}
+
+pub fn prepare(db: &mut Connection) -> rusqlite::Result<()> {
+    db.execute_batch(include_str!("schema.sql"))?;
+    {
+        let tx = db.transaction()?;
+        if tx.execute(
+            "INSERT OR IGNORE INTO settings VALUES ('default_topics_initialized','1')",
+            [],
+        )? == 1
+        {
+            tx.execute("INSERT OR IGNORE INTO topics(name) VALUES ('Life'), ('Craft'), ('Culture'), ('Technology')", [])?;
+        }
+        tx.commit()?;
+    }
+    let legacy: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('posts') WHERE name='art')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !legacy {
+        return Ok(());
+    }
+
+    // Rebuilding a referenced table requires this connection-local setting
+    // outside the transaction. Re-enable it even if the migration rolls back.
+    db.pragma_update(None, "foreign_keys", false)?;
+    let migrated = (|| {
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let legacy: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('posts') WHERE name='art')",
+            [],
+            |row| row.get(0),
+        )?;
+        if legacy {
+            tx.execute_batch(include_str!("migrations/001_topics.sql"))?;
+            let invalid: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",
+                [],
+                |row| row.get(0),
+            )?;
+            if invalid {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+        }
+        tx.commit()
+    })();
+    db.pragma_update(None, "foreign_keys", true)?;
+    migrated
+}
+
+pub fn topic_name(db: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row("SELECT name FROM topics WHERE name=?1", [name], |row| {
+        row.get(0)
+    })
+    .optional()
+}
+
+pub fn topics(db: &Connection) -> rusqlite::Result<Vec<String>> {
+    db.prepare("SELECT name FROM topics ORDER BY name")?
+        .query_map([], |row| row.get(0))?
+        .collect()
+}
+
+pub fn add_topic(db: &Connection, name: &str) -> rusqlite::Result<bool> {
+    Ok(db.execute(
+        "INSERT INTO topics(name) VALUES (?1) ON CONFLICT(name) DO NOTHING",
+        [name],
+    )? == 1)
+}
+
+#[derive(Serialize)]
+pub struct TopicUsage {
+    name: String,
+    notes: i64,
+}
+
+pub fn topic_usage(db: &Connection) -> rusqlite::Result<Vec<TopicUsage>> {
+    db.prepare("SELECT t.name, count(p.id) FROM topics t LEFT JOIN posts p ON p.topic=t.name GROUP BY t.name ORDER BY t.name")?
+        .query_map([], |row| Ok(TopicUsage { name: row.get(0)?, notes: row.get(1)? }))?.collect()
+}
+
+pub enum TopicRemoval {
+    Removed,
+    Missing,
+    InUse,
+    Last,
+}
+
+pub fn remove_topic(db: &Connection, name: &str) -> rusqlite::Result<TopicRemoval> {
+    if db.execute(
+        "DELETE FROM topics WHERE name=?1 AND (SELECT count(*) FROM topics)>1
+         AND NOT EXISTS(SELECT 1 FROM posts WHERE topic=topics.name)",
+        [name],
+    )? == 1
+    {
+        return Ok(TopicRemoval::Removed);
+    }
+    let in_use: Option<bool> = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM posts WHERE topic=t.name) FROM topics t WHERE t.name=?1",
+            [name],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(match in_use {
+        None => TopicRemoval::Missing,
+        Some(true) => TopicRemoval::InUse,
+        Some(false) => TopicRemoval::Last,
     })
 }
 
 pub fn archive(db: &Connection, query: ArchiveQuery, home: bool) -> rusqlite::Result<Archive> {
-    let topic = TOPICS
-        .into_iter()
-        .find(|t| t.eq_ignore_ascii_case(&query.topic))
-        .unwrap_or("");
+    let topic = topic_name(db, query.topic.trim())?.unwrap_or_default();
     let q: String = query.q.trim().chars().take(100).collect();
     let sort = if query.sort == "top" { "top" } else { "latest" };
     let feature = if home && topic.is_empty() && q.is_empty() && sort == "latest" {
@@ -140,7 +243,7 @@ pub fn archive(db: &Connection, query: ArchiveQuery, home: bool) -> rusqlite::Re
     Ok(Archive {
         notes,
         feature: (page == 1).then_some(feature).flatten(),
-        topic: topic.into(),
+        topic,
         q,
         sort: sort.into(),
         page,
@@ -153,7 +256,7 @@ pub fn article(db: &Connection, slug: &str, visitor: &str) -> rusqlite::Result<O
     db.query_row(
         &format!("SELECT {CARD_COLUMNS}, coalesce((SELECT value FROM post_votes WHERE post_id=p.id AND visitor=?2), 0) FROM posts p WHERE p.slug=?1"),
         params![slug, visitor],
-        |row| Ok(Article { card: card(row)?, body: row.get(7)?, vote: row.get(10)? }),
+        |row| Ok(Article { card: card(row)?, body: row.get(6)?, vote: row.get(9)? }),
     ).optional()
 }
 
@@ -280,18 +383,17 @@ pub fn save(
         form.excerpt.trim(),
         form.body.trim(),
         form.author.trim(),
-        form.topic,
-        form.art
+        form.topic
     ];
     if let Some(slug) = existing {
-        db.query_row("UPDATE posts SET title=?1, excerpt=?2, body=?3, author=?4, topic=?5, art=?6 WHERE slug=?7 RETURNING slug",
+        db.query_row("UPDATE posts SET title=?1, excerpt=?2, body=?3, author=?4, topic=?5 WHERE slug=?6 RETURNING slug",
             rusqlite::params_from_iter(fields.iter().copied().chain([&slug as &dyn rusqlite::ToSql])), |r| r.get(0)).optional()
     } else {
         let base = slug_base(&form.title);
         let mut slug = base.clone();
         let mut suffix = 2;
         loop {
-            let inserted = db.query_row("INSERT INTO posts(title,excerpt,body,author,topic,art,slug) VALUES (?1,?2,?3,?4,?5,?6,?7)
+            let inserted = db.query_row("INSERT INTO posts(title,excerpt,body,author,topic,slug) VALUES (?1,?2,?3,?4,?5,?6)
                 ON CONFLICT(slug) DO NOTHING RETURNING slug",
                 rusqlite::params_from_iter(fields.iter().copied().chain([&slug as &dyn rusqlite::ToSql])), |r| r.get(0)).optional()?;
             if inserted.is_some() {

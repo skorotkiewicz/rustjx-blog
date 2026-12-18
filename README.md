@@ -21,7 +21,7 @@ printf '%s\n' "$BLOG_EDITOR_PASSWORD"
 cargo rustjx dev
 ```
 
-Sign in at `/editor` to publish, edit, or delete notes. To remove a comment, sign in and open its article. Editor sessions expire after eight hours or when the server restarts. Posts use plain text with blank lines between paragraphs and optional `## Heading` lines; HTML is rendered as text, not markup.
+Sign in at `/editor` to publish, edit, or delete notes. Use **Topics → Add topic** to create a topic without changing code; it will appear in the post editor and archive filters. Use **Remove** next to an unused topic to delete it. If a topic has notes, edit those notes and move them to another topic first. Keep at least one topic. To remove a comment, sign in and open its article. Editor sessions expire after eight hours or when the server restarts. Posts use plain text with blank lines between paragraphs and optional `## Heading` lines; HTML is rendered as text, not markup.
 
 ## Configuration
 

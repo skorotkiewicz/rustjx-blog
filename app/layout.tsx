@@ -6,18 +6,18 @@ export default function Layout({ children }: { children: ReactNode }) {
     <a className="skip-link" href="#content">Skip to content</a>
     <header className="site-header">
       <div className="shell header-inner">
-        <a className="wordmark" href="/" data-rustjx-link><span className="wordmark-icon"><Icon name="book" size={19}/></span> Margin Notes<span className="wordmark-period">.</span></a>
+        <a className="wordmark" href="/" data-rustjx-link><span className="wordmark-icon" aria-hidden="true">&gt;_</span> Margin Notes</a>
         <nav className="site-nav" aria-label="Main">
           <a href="/" data-rustjx-link>Journal</a>
           <a href="/blog" data-rustjx-link>Archive</a>
-          <a className="nav-search" href="/blog#search" aria-label="Search the archive" title="Search"><Icon name="search" size={21}/></a>
+          <a className="nav-search" href="/blog#search" aria-label="Search the archive" title="Search"><Icon name="search" size={18}/></a>
         </nav>
       </div>
     </header>
     <main id="content" tabIndex={-1}>{children}</main>
     <footer className="site-footer">
       <div className="shell footer-inner">
-        <div><a className="wordmark" href="/" data-rustjx-link><span className="wordmark-icon"><Icon name="book" size={18}/></span> Margin Notes<span className="wordmark-period">.</span></a><p>An independent journal about the things we notice, make, and keep.</p></div>
+        <div><a className="wordmark" href="/" data-rustjx-link><span className="wordmark-icon" aria-hidden="true">&gt;_</span> Margin Notes</a><p>Built with RustJX and SQLite.</p></div>
         <nav aria-label="Footer"><a href="/blog" data-rustjx-link>Archive</a><a href="/editor" data-rustjx-link>Editor</a></nav>
       </div>
     </footer>

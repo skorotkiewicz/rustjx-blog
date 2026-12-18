@@ -1,9 +1,8 @@
-import { artNames } from "../components/art";
 import { Icon, NoteDate, Pagination, type Archive, type Article } from "../components/common";
 
-type Props = { enabled: boolean; signedIn: boolean; csrf: string; topics: string[]; archive: Archive | null; post: Article | null; notice: string | null };
+type Props = { enabled: boolean; signedIn: boolean; csrf: string; topics: { name: string; notes: number }[]; archive: Archive | null; post: Article | null; notice: string | null; topicNotice: string | null };
 
-export default function Editor({ enabled, signedIn, csrf, topics, archive, post, notice }: Props) {
+export default function Editor({ enabled, signedIn, csrf, topics, archive, post, notice, topicNotice }: Props) {
   return <section className="reading editor-page">
     <header className="editor-header">
       <div><p className="eyebrow"><span/> Journal workspace</p><h1>{post ? "Edit note" : "Editor"}</h1></div>
@@ -17,7 +16,26 @@ export default function Editor({ enabled, signedIn, csrf, topics, archive, post,
         <label htmlFor="editor-password">Editor password</label><input id="editor-password" name="password" type="password" autoComplete="current-password" required/>
         <button className="button" type="submit">Sign in <Icon name="arrow" size={17}/></button>
       </form> : <>
-      {post && <a className="text-link back-link" href="/editor"><Icon name="back" size={17}/> All notes in editor</a>}
+      {post ? <a className="text-link back-link" href="/editor"><Icon name="back" size={17}/> All notes in editor</a> : <section id="topics" className="editor-topics" aria-labelledby="topics-title">
+        <h2 id="topics-title">Topics</h2>
+        <p className="quiet">Move any assigned notes to another topic before removing it.</p>
+        <ul className="topic-manager" aria-label="Topics">{topics.map(topic => <li key={topic.name}>
+          <span>{topic.name}</span>
+          <span className="quiet">{topic.notes} {topic.notes === 1 ? "note" : "notes"}</span>
+          {topic.notes === 0 && topics.length > 1 && <form action="/api/editor/topics/remove" method="post">
+            <input type="hidden" name="csrf" value={csrf}/>
+            <input type="hidden" name="name" value={topic.name}/>
+            <button type="submit" className="remove-topic" aria-label={`Remove ${topic.name}`}>Remove</button>
+          </form>}
+        </li>)}</ul>
+        {topicNotice && <p className="notice" role="status">{topicNotice}</p>}
+        <form action="/api/editor/topics" method="post" className="topic-form">
+          <input type="hidden" name="csrf" value={csrf}/>
+          <label htmlFor="topic-name" className="sr-only">New topic name</label>
+          <input id="topic-name" name="name" placeholder="New topic name" maxLength={40} required/>
+          <button type="submit" className="button button-outline">Add topic</button>
+        </form>
+      </section>}
       <form className="form-panel edit-form" action={post ? `/api/editor/posts/${post.slug}/edit` : "/api/editor/publish"} method="post">
         <input type="hidden" name="csrf" value={csrf}/>
         <h2>{post ? "Note details" : "Write a note"}</h2>
@@ -25,8 +43,7 @@ export default function Editor({ enabled, signedIn, csrf, topics, archive, post,
         <label htmlFor="post-excerpt">Summary</label><textarea id="post-excerpt" name="excerpt" defaultValue={post?.excerpt} rows={2} maxLength={320} required/>
         <div className="form-row">
           <div><label htmlFor="post-author">Author</label><input id="post-author" name="author" defaultValue={post?.author || "Ellis Reed"} maxLength={60} required/></div>
-          <div><label htmlFor="post-topic">Topic</label><select id="post-topic" name="topic" defaultValue={post?.topic || topics[0]}>{topics.map(topic => <option key={topic}>{topic}</option>)}</select></div>
-          <div><label htmlFor="post-art">Illustration</label><select id="post-art" name="art" defaultValue={post?.art ?? 0}>{artNames.map((name, id) => <option key={name} value={id}>{name}</option>)}</select></div>
+          <div><label htmlFor="post-topic">Topic</label><select id="post-topic" name="topic" defaultValue={post?.topic || topics[0]?.name}>{topics.map(topic => <option key={topic.name} value={topic.name}>{topic.name}</option>)}</select></div>
         </div>
         <label htmlFor="post-body">Body</label><p className="field-help" id="body-help">Separate paragraphs with a blank line. Use <code>## Heading</code> on its own for a section heading.</p>
         <textarea id="post-body" name="body" defaultValue={post?.body} rows={12} maxLength={20000} aria-describedby="body-help" required/>

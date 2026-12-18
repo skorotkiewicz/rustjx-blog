@@ -78,7 +78,7 @@ cargo rustjx build    # Bundle React/CSS and compile the release binary
 cargo test --locked   # Run the blog integration tests (assets must be built first)
 ```
 
-The release executable is `target/release/rustjx-blog`. Page components and their sibling Rust loaders live under `app/`. Static HTML generation is disabled so that posts and discussions always reflect persisted changes.
+The release executable is `target/release/rustjx-blog`. Release builds use ThinLTO and strip symbols to keep the portable binary smaller; development builds are unchanged. Page components and their sibling Rust loaders live under `app/`. Static HTML generation is disabled so that posts and discussions always reflect persisted changes.
 
 ### Markdown example
 

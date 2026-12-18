@@ -93,7 +93,10 @@ export default function Post({ site, discussion, bodyHtml, csrf, canEdit, notice
     </article>
     <section className="discussion" id="discussion" aria-labelledby="discussion-heading">
       <header className="discussion-header">
-        <h2 className="eyebrow" id="discussion-heading">{site.branding.discussion_label || "Discussion"}</h2>
+        <div>
+          {site.branding.discussion_label && <p className="eyebrow">{site.branding.discussion_label}</p>}
+          <h2 id="discussion-heading">Discussion</h2>
+        </div>
         <span className="result-count">{article.comment_count} {article.comment_count === 1 ? "comment" : "comments"}</span>
       </header>
       {discussionNotice && <p className="notice" role="status">{notice}</p>}

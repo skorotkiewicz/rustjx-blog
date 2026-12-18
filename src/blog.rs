@@ -1,0 +1,631 @@
+use axum::{
+    Extension, Form,
+    extract::{DefaultBodyLimit, Path},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Redirect, Response},
+    routing::post,
+};
+use rusqlite::Connection;
+use rustjx::{App, Metadata, Page};
+use serde::Deserialize;
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    io,
+    path::Path as FilePath,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use subtle::ConstantTimeEq;
+use tokio::sync::Semaphore;
+use uuid::Uuid;
+
+use crate::{
+    posts::{self, ArchiveQuery, PostForm},
+    seed,
+};
+
+const YEAR: u64 = 365 * 24 * 60 * 60;
+const EDITOR_SECONDS: u64 = 8 * 60 * 60;
+const NO_STORE: HeaderValue = HeaderValue::from_static("private, no-store");
+
+#[derive(Clone)]
+pub struct Blog(Arc<Inner>);
+
+struct Inner {
+    db: Mutex<Connection>,
+    gate: Arc<Semaphore>,
+    password: Option<[u8; 32]>,
+    editor: Mutex<EditorSessions>,
+    secure: bool,
+}
+
+#[derive(Default)]
+struct EditorSessions {
+    active: HashMap<[u8; 32], Instant>,
+    failures: usize,
+    failed_since: Option<Instant>,
+}
+
+#[derive(Debug)]
+pub struct Error(StatusCode, &'static str);
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        (self.0, [(header::CACHE_CONTROL, NO_STORE)], self.1).into_response()
+    }
+}
+
+impl Error {
+    fn internal(err: impl std::fmt::Display) -> Self {
+        eprintln!("Blog operation failed: {err}");
+        Self(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Something went wrong. Please try again later.",
+        )
+    }
+    fn bad(message: &'static str) -> Self {
+        Self(StatusCode::BAD_REQUEST, message)
+    }
+    fn missing() -> Self {
+        Self(
+            StatusCode::NOT_FOUND,
+            "This post or comment no longer exists.",
+        )
+    }
+}
+
+type Result<T> = std::result::Result<T, Error>;
+
+impl Blog {
+    pub fn open(path: &FilePath, with_seed: bool) -> io::Result<Connection> {
+        let mut db = Connection::open(path).map_err(io::Error::other)?;
+        db.busy_timeout(Duration::from_secs(3))
+            .map_err(io::Error::other)?;
+        db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;")
+            .map_err(io::Error::other)?;
+        db.execute_batch(include_str!("schema.sql"))
+            .map_err(io::Error::other)?;
+        if with_seed {
+            seed::once(&mut db).map_err(io::Error::other)?;
+        }
+        Ok(db)
+    }
+
+    pub fn new(db: Connection, password: Option<&str>, secure: bool) -> Self {
+        Self(Arc::new(Inner {
+            db: Mutex::new(db),
+            gate: Arc::new(Semaphore::new(1)),
+            password: password.map(digest),
+            editor: Mutex::default(),
+            secure,
+        }))
+    }
+
+    async fn db<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let blog = self.clone();
+        let permit =
+            tokio::time::timeout(Duration::from_secs(5), self.0.gate.clone().acquire_owned())
+                .await
+                .map_err(|_| {
+                    Error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "The blog is busy. Please try again.",
+                    )
+                })?
+                .map_err(Error::internal)?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let conn = blog
+                .0
+                .db
+                .lock()
+                .map_err(|_| Error::internal("database mutex poisoned"))?;
+            work(&conn).map_err(Error::internal)
+        })
+        .await
+        .map_err(Error::internal)?
+    }
+
+    fn cookie_name(&self, editor: bool) -> &'static str {
+        match (self.0.secure, editor) {
+            (true, true) => "__Host-margin_editor",
+            (true, false) => "__Host-margin_visitor",
+            (false, true) => "margin_editor",
+            (false, false) => "margin_visitor",
+        }
+    }
+
+    fn cookie(&self, headers: &HeaderMap, editor: bool) -> Option<String> {
+        let name = self.cookie_name(editor);
+        headers
+            .get_all(header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(';').map(str::trim))
+            .filter_map(|part| part.split_once('='))
+            .find_map(|(key, value)| {
+                (key == name && value.len() == 32 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .then(|| value.to_owned())
+            })
+    }
+
+    fn set_cookie(&self, response: &mut Response, editor: bool, value: &str, max_age: u64) {
+        let name = self.cookie_name(editor);
+        let secure = if self.0.secure { "; Secure" } else { "" };
+        let policy = if editor { "Strict" } else { "Lax" };
+        let value = format!(
+            "{name}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite={policy}{secure}"
+        );
+        response.headers_mut().append(
+            header::SET_COOKIE,
+            HeaderValue::from_str(&value).expect("valid cookie"),
+        );
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, NO_STORE);
+    }
+
+    fn visitor(&self, headers: &HeaderMap) -> (String, bool) {
+        self.cookie(headers, false)
+            .map_or_else(|| (token(), true), |value| (value, false))
+    }
+
+    fn csrf(&self, headers: &HeaderMap, form: &str) -> Result<String> {
+        if headers
+            .get("sec-fetch-site")
+            .is_some_and(|v| v == "cross-site")
+        {
+            return Err(Error(
+                StatusCode::FORBIDDEN,
+                "Submit this form from the blog.",
+            ));
+        }
+        match self.cookie(headers, false) {
+            Some(visitor) if bool::from(csrf_token(&visitor).as_bytes().ct_eq(form.as_bytes())) => {
+                Ok(visitor)
+            }
+            _ => Err(Error(
+                StatusCode::FORBIDDEN,
+                "This form has expired. Go back, reload the page, and try again with cookies enabled.",
+            )),
+        }
+    }
+
+    fn is_editor(&self, headers: &HeaderMap) -> bool {
+        let Some(key) = self.cookie(headers, true) else {
+            return false;
+        };
+        self.0.editor.lock().is_ok_and(|sessions| {
+            sessions
+                .active
+                .get(&digest(&key))
+                .is_some_and(|expires| *expires > Instant::now())
+        })
+    }
+
+    fn require_editor(&self, headers: &HeaderMap, csrf: &str) -> Result<()> {
+        if !self.is_editor(headers) {
+            return Err(Error(
+                StatusCode::FORBIDDEN,
+                "Sign in as the editor to do that.",
+            ));
+        }
+        self.csrf(headers, csrf).map(|_| ())
+    }
+}
+
+fn digest(text: &str) -> [u8; 32] {
+    Sha256::digest(text).into()
+}
+fn csrf_token(visitor: &str) -> String {
+    format!("{:x}", Sha256::digest(format!("margin-form:{visitor}")))
+}
+fn token() -> String {
+    Uuid::new_v4().simple().to_string()
+}
+
+fn redirect(path: &str) -> Response {
+    ([(header::CACHE_CONTROL, NO_STORE)], Redirect::to(path)).into_response()
+}
+
+pub fn mount(app: App) -> App {
+    app.api(
+        "/api/blog/{slug}/comments",
+        post(add_comment).layer(DefaultBodyLimit::max(16 * 1024)),
+    )
+    .api(
+        "/api/blog/{slug}/vote",
+        post(vote).layer(DefaultBodyLimit::max(1024)),
+    )
+    .api(
+        "/api/editor/login",
+        post(login).layer(DefaultBodyLimit::max(4 * 1024)),
+    )
+    .api(
+        "/api/editor/logout",
+        post(logout).layer(DefaultBodyLimit::max(1024)),
+    )
+    .api(
+        "/api/editor/publish",
+        post(publish).layer(DefaultBodyLimit::max(300 * 1024)),
+    )
+    .api(
+        "/api/editor/posts/{slug}/edit",
+        post(edit).layer(DefaultBodyLimit::max(300 * 1024)),
+    )
+    .api(
+        "/api/editor/posts/{slug}/delete",
+        post(delete_post).layer(DefaultBodyLimit::max(1024)),
+    )
+    .api(
+        "/api/editor/posts/{slug}/comments/{id}/delete",
+        post(delete_comment).layer(DefaultBodyLimit::max(1024)),
+    )
+}
+
+pub async fn archive(page: Page, blog: Blog, query: ArchiveQuery, home: bool) -> Result<Response> {
+    let archive = blog.db(move |db| posts::archive(db, query, home)).await?;
+    let title = if home {
+        "Margin Notes — An independent journal"
+    } else {
+        "Archive — Margin Notes"
+    };
+    Ok(page
+        .session_independent()
+        .cache_control(NO_STORE)
+        .render(
+            json!({ "archive": archive, "home": home, "topics": posts::TOPICS }),
+            Metadata {
+                title: Some(title.into()),
+                description: Some(
+                    "An independent journal about the things we notice, make, and keep.".into(),
+                ),
+                ..Default::default()
+            },
+        )
+        .await)
+}
+
+#[derive(Default, Deserialize)]
+pub struct DiscussionQuery {
+    pub comments: Option<i64>,
+    pub notice: Option<String>,
+}
+
+pub async fn article(
+    page: Page,
+    blog: Blog,
+    slug: String,
+    query: DiscussionQuery,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let (visitor, fresh) = blog.visitor(&headers);
+    let can_edit = blog.is_editor(&headers);
+    let csrf = csrf_token(&visitor);
+    let fresh_cookie = fresh.then(|| visitor.clone());
+    let Some(discussion) = blog
+        .db(move |db| posts::discussion(db, &slug, &visitor, query.comments))
+        .await?
+    else {
+        return Ok(page.not_found().await);
+    };
+    let metadata = Metadata {
+        title: Some(format!("{} — Margin Notes", discussion.article.card.title)),
+        description: Some(discussion.article.card.excerpt.clone()),
+        canonical: Some(format!("/blog/{}", discussion.article.card.slug)),
+        ..Default::default()
+    };
+    let notice = match query.notice.as_deref() {
+        Some("commented") => Some("Your comment is live."),
+        Some("published") => Some("Your note was published."),
+        Some("saved") => Some("Changes saved."),
+        Some("removed") => Some("Comment removed."),
+        _ => None,
+    };
+    let mut response = page.cache_control(NO_STORE).render(json!({ "discussion": discussion, "csrf": csrf, "canEdit": can_edit, "notice": notice }), metadata).await;
+    if let Some(fresh_cookie) = fresh_cookie {
+        // The visitor ID is deliberately not included in the serialized page props.
+        blog.set_cookie(&mut response, false, &fresh_cookie, YEAR);
+    }
+    Ok(response)
+}
+
+#[derive(Default, Deserialize)]
+pub struct EditorQuery {
+    pub post: Option<String>,
+    pub page: Option<i64>,
+    pub notice: Option<String>,
+}
+
+pub async fn editor(
+    page: Page,
+    blog: Blog,
+    query: EditorQuery,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let enabled = blog.0.password.is_some();
+    let signed_in = blog.is_editor(&headers);
+    let (visitor, fresh) = blog.visitor(&headers);
+    let selected = match query.post {
+        Some(slug) if signed_in => match blog.db(move |db| posts::article(db, &slug, "")).await? {
+            Some(post) => Some(post),
+            None => return Ok(page.cache_control(NO_STORE).not_found().await),
+        },
+        _ => None,
+    };
+    let archive = if signed_in && selected.is_none() {
+        Some(
+            blog.db(move |db| {
+                posts::archive(
+                    db,
+                    ArchiveQuery {
+                        page: query.page,
+                        ..Default::default()
+                    },
+                    false,
+                )
+            })
+            .await?,
+        )
+    } else {
+        None
+    };
+    let notice = match query.notice.as_deref() {
+        Some("login") => Some("That password didn’t match."),
+        Some("deleted") => Some("Note deleted."),
+        _ => None,
+    };
+    let mut response = page
+        .cache_control(NO_STORE)
+        .render(
+            json!({
+                "enabled": enabled, "signedIn": signed_in, "post": selected, "archive": archive,
+                "csrf": csrf_token(&visitor), "topics": posts::TOPICS, "notice": notice,
+            }),
+            Metadata {
+                robots: Some("noindex".into()),
+                ..Metadata::title("Editor — Margin Notes")
+            },
+        )
+        .await;
+    if fresh && enabled {
+        blog.set_cookie(&mut response, false, &visitor, YEAR);
+    }
+    Ok(response)
+}
+
+#[derive(Deserialize)]
+struct CommentForm {
+    csrf: String,
+    author: String,
+    body: String,
+}
+
+fn valid_text(value: &str, max: usize) -> bool {
+    let value = value.trim();
+    !value.is_empty() && value.chars().count() <= max && !value.contains('\0')
+}
+
+async fn add_comment(
+    Extension(blog): Extension<Blog>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    Form(form): Form<CommentForm>,
+) -> Result<Response> {
+    blog.csrf(&headers, &form.csrf)?;
+    if !valid_text(&form.author, 60) || !valid_text(&form.body, 1200) {
+        return Err(Error::bad(
+            "Enter a name (1–60 characters) and a comment (1–1200 characters).",
+        ));
+    }
+    let key = slug.clone();
+    let id = blog
+        .db(move |db| posts::comment(db, &key, form.author.trim(), form.body.trim()))
+        .await?
+        .ok_or_else(Error::missing)?;
+    Ok(redirect(&format!(
+        "/blog/{slug}?notice=commented#comment-{id}"
+    )))
+}
+
+#[derive(Deserialize)]
+struct VoteForm {
+    csrf: String,
+    value: i64,
+    comment: Option<i64>,
+    page: Option<i64>,
+}
+
+async fn vote(
+    Extension(blog): Extension<Blog>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    Form(form): Form<VoteForm>,
+) -> Result<Response> {
+    let visitor = blog.csrf(&headers, &form.csrf)?;
+    if !(-1..=1).contains(&form.value) || form.comment.is_some_and(|id| id < 1) {
+        return Err(Error::bad("Choose upvote, downvote, or remove your vote."));
+    }
+    let key = slug.clone();
+    let found = blog
+        .db(move |db| posts::vote(db, &key, form.comment, &visitor, form.value))
+        .await?;
+    if !found {
+        return Err(Error::missing());
+    }
+    let page = form.page.unwrap_or(1).max(1);
+    let anchor = form
+        .comment
+        .map_or_else(|| "post-vote".into(), |id| format!("comment-{id}"));
+    Ok(redirect(&format!("/blog/{slug}?comments={page}#{anchor}")))
+}
+
+#[derive(Deserialize)]
+struct LoginForm {
+    csrf: String,
+    password: String,
+}
+
+async fn login(
+    Extension(blog): Extension<Blog>,
+    headers: HeaderMap,
+    Form(form): Form<LoginForm>,
+) -> Result<Response> {
+    blog.csrf(&headers, &form.csrf)?;
+    let expected = blog
+        .0
+        .password
+        .ok_or(Error(StatusCode::FORBIDDEN, "The editor is disabled."))?;
+    let mut sessions = blog
+        .0
+        .editor
+        .lock()
+        .map_err(|_| Error::internal("editor mutex poisoned"))?;
+    let now = Instant::now();
+    if sessions
+        .failed_since
+        .is_some_and(|t| now.duration_since(t) >= Duration::from_secs(60))
+    {
+        sessions.failures = 0;
+        sessions.failed_since = None;
+    }
+    if sessions.failures >= 10 {
+        return Err(Error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many sign-in attempts. Try again in a minute.",
+        ));
+    }
+    if !bool::from(digest(&form.password).ct_eq(&expected)) {
+        sessions.failed_since.get_or_insert(now);
+        sessions.failures += 1;
+        return Ok(redirect("/editor?notice=login"));
+    }
+    sessions.active.retain(|_, expiry| *expiry > now);
+    if let Some(previous) = blog.cookie(&headers, true) {
+        sessions.active.remove(&digest(&previous));
+    }
+    if sessions.active.len() >= 64
+        && let Some(oldest) = sessions
+            .active
+            .iter()
+            .min_by_key(|(_, time)| *time)
+            .map(|(key, _)| *key)
+    {
+        sessions.active.remove(&oldest);
+    }
+    let session = token();
+    sessions
+        .active
+        .insert(digest(&session), now + Duration::from_secs(EDITOR_SECONDS));
+    sessions.failures = 0;
+    sessions.failed_since = None;
+    let mut response = redirect("/editor");
+    blog.set_cookie(&mut response, true, &session, EDITOR_SECONDS);
+    Ok(response)
+}
+
+#[derive(Deserialize)]
+struct Protected {
+    csrf: String,
+}
+
+async fn logout(
+    Extension(blog): Extension<Blog>,
+    headers: HeaderMap,
+    Form(form): Form<Protected>,
+) -> Result<Response> {
+    blog.csrf(&headers, &form.csrf)?;
+    if let Some(session) = blog.cookie(&headers, true) {
+        blog.0
+            .editor
+            .lock()
+            .map_err(|_| Error::internal("editor mutex poisoned"))?
+            .active
+            .remove(&digest(&session));
+    }
+    let mut response = redirect("/editor");
+    blog.set_cookie(&mut response, true, "", 0);
+    Ok(response)
+}
+
+async fn publish(
+    Extension(blog): Extension<Blog>,
+    headers: HeaderMap,
+    Form(form): Form<PostForm>,
+) -> Result<Response> {
+    save(blog, headers, form, None).await
+}
+
+async fn edit(
+    Extension(blog): Extension<Blog>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    Form(form): Form<PostForm>,
+) -> Result<Response> {
+    save(blog, headers, form, Some(slug)).await
+}
+
+async fn save(
+    blog: Blog,
+    headers: HeaderMap,
+    form: PostForm,
+    existing: Option<String>,
+) -> Result<Response> {
+    blog.require_editor(&headers, &form.csrf)?;
+    if !valid_text(&form.title, 120)
+        || !valid_text(&form.excerpt, 320)
+        || !valid_text(&form.body, 20000)
+        || !valid_text(&form.author, 60)
+        || !posts::TOPICS.contains(&form.topic.as_str())
+        || !(0..=6).contains(&form.art)
+    {
+        return Err(Error::bad(
+            "Check the title, summary, body, author, topic, and artwork before saving.",
+        ));
+    }
+    let notice = if existing.is_some() {
+        "saved"
+    } else {
+        "published"
+    };
+    let slug = blog
+        .db(move |db| posts::save(db, existing, form))
+        .await?
+        .ok_or_else(Error::missing)?;
+    Ok(redirect(&format!("/blog/{slug}?notice={notice}")))
+}
+
+async fn delete_post(
+    Extension(blog): Extension<Blog>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    Form(form): Form<Protected>,
+) -> Result<Response> {
+    blog.require_editor(&headers, &form.csrf)?;
+    if !blog.db(move |db| posts::remove_post(db, &slug)).await? {
+        return Err(Error::missing());
+    }
+    Ok(redirect("/editor?notice=deleted"))
+}
+
+async fn delete_comment(
+    Extension(blog): Extension<Blog>,
+    Path((slug, id)): Path<(String, i64)>,
+    headers: HeaderMap,
+    Form(form): Form<Protected>,
+) -> Result<Response> {
+    blog.require_editor(&headers, &form.csrf)?;
+    let key = slug.clone();
+    if !blog
+        .db(move |db| posts::remove_comment(db, &key, id))
+        .await?
+    {
+        return Err(Error::missing());
+    }
+    Ok(redirect(&format!("/blog/{slug}?notice=removed#discussion")))
+}

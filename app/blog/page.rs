@@ -1,6 +1,14 @@
-use axum::response::Response;
-use rustjx::{Metadata, Page};
+use crate::{
+    blog::{self, Blog, Error},
+    posts::ArchiveQuery,
+};
+use axum::{Extension, extract::Query, response::Response};
+use rustjx::Page;
 
-pub(super) async fn load(page: Page) -> Response {
-    page.render((), Metadata::title("Field notes")).await
+pub(super) async fn load(
+    page: Page,
+    Extension(blog): Extension<Blog>,
+    Query(query): Query<ArchiveQuery>,
+) -> Result<Response, Error> {
+    blog::archive(page, blog, query, false).await
 }

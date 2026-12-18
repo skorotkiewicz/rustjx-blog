@@ -1,18 +1,46 @@
-# RustJX application
+# Margin Notes
 
-From the project directory, start the server:
+A server-rendered blog built with RustJX, React, Axum, and SQLite. The journal includes a searchable, filterable archive, post discussions, and up/down voting on both posts and comments. Reading, voting, commenting, and editing all work without client-side JavaScript.
 
-```sh
-cargo run
-```
+## Run locally
 
-Open [http://localhost:3000](http://localhost:3000).
-
-Edit `app/page.tsx` to change the home page. Stop the server with Ctrl+C, then
-rebuild and serve the app:
+Use stable Rust, npm, and the RustJX CLI. If the CLI isn't installed, run `cargo install cargo-rustjx --locked` (or install from the local checkout with `cargo install --locked --path resources/rustjx/cli`).
 
 ```sh
+npm ci
 cargo rustjx dev
 ```
 
-[Read the RustJX documentation](https://github.com/RustJX/rustjx#readme).
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080). The app creates `data/blog.sqlite3` and seeds it with sample essays and a comment by default. Comments, votes, and published notes survive restarts. Clearing cookies resets a browser's voting identity; this is one vote per browser cookie, not one vote per person.
+
+To enable publishing and moderation, set a strong, unique editor password of at least 16 characters before starting the server. For example, from Bash or Zsh:
+
+```sh
+export BLOG_EDITOR_PASSWORD="$(openssl rand -hex 24)"
+printf '%s\n' "$BLOG_EDITOR_PASSWORD"
+cargo rustjx dev
+```
+
+Sign in at `/editor` to publish, edit, or delete notes. To remove a comment, sign in and open its article. Editor sessions expire after eight hours or when the server restarts. Posts use plain text with blank lines between paragraphs and optional `## Heading` lines; HTML is rendered as text, not markup.
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `BLOG_DB` | `data/blog.sqlite3` | SQLite file path; keep it on a writable persistent volume. |
+| `BLOG_SEED` | enabled | Set to `0` to skip inserting the demo content. Set it consistently if you want to keep a database unseeded. |
+| `BLOG_EDITOR_PASSWORD` | unset | Leave unset for a read-and-discuss blog with publishing disabled. |
+| `RUSTJX_ADDR` | `127.0.0.1:8080` | Listen address. |
+| `RUSTJX_PUBLIC_URL` | local listen URL | Canonical origin. Required for wildcard listeners. An HTTPS URL enables Secure cookies. |
+
+For a public deployment, use HTTPS with a reverse proxy, set `RUSTJX_PUBLIC_URL` to the public HTTPS origin, add request and rate limits for comments, votes and login, and back up SQLite using its backup API or with the server stopped. This is a single-editor, single-instance app, not an account or anti-spam system.
+
+## Build and test
+
+```sh
+cargo rustjx check    # Check TypeScript
+cargo rustjx build    # Bundle React/CSS and compile the release binary
+cargo test --locked   # Run the blog integration tests (assets must be built first)
+```
+
+The release executable is `target/release/rustjx-demo`. Page components and their sibling Rust loaders live under `app/`. The database schema, queries, and mutation handlers are under `src/`. Static HTML generation is disabled so that posts and discussions always reflect persisted changes.

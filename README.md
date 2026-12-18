@@ -7,7 +7,7 @@ A server-rendered blog built with RustJX, React, Axum, and SQLite. The journal i
 Use stable Rust, npm, and the RustJX CLI. If the CLI isn't installed, run `cargo install cargo-rustjx --locked` (or install from the local checkout with `cargo install --locked --path resources/rustjx/cli`).
 
 ```sh
-npm ci
+npm install
 cargo rustjx dev
 ```
 

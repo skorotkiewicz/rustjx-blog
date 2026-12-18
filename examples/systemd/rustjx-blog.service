@@ -1,0 +1,27 @@
+[Unit]
+Description=RustJX Blog server
+After=network.target
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/rustjx-blog
+Restart=on-failure
+RestartSec=3s
+
+# systemd manages the unprivileged user and the writable data directory.
+DynamicUser=yes
+StateDirectory=rustjx-blog
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/rustjx-blog
+Environment=BLOG_DATA_DIR=/var/lib/rustjx-blog
+Environment=BLOG_SEED=0
+Environment=RUSTJX_ADDR=127.0.0.1:8080
+EnvironmentFile=-/etc/rustjx-blog.env
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

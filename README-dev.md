@@ -70,6 +70,27 @@ You can also write Markdown files by hand. Use a URL-safe slug (letters, digits,
 
 For a public deployment, use HTTPS with a reverse proxy, set `RUSTJX_PUBLIC_URL` to the public HTTPS origin, add request and rate limits for comments, votes and login, and back up the entire data directory with the server stopped. This is a single-editor, single-instance app, not an account or anti-spam system.
 
+### Run as a Linux service (systemd)
+
+Install the [example unit](examples/systemd/rustjx-blog.service) from a checkout. Build with `cargo rustjx build`, or substitute an extracted release binary for `target/release/rustjx-blog` below.
+
+```sh
+sudo install -m 0755 target/release/rustjx-blog /usr/local/bin/rustjx-blog
+sudo install -m 0644 examples/systemd/rustjx-blog.service /etc/systemd/system/rustjx-blog.service
+
+# First install only; don't overwrite an existing settings file.
+sudo install -m 0600 examples/systemd/rustjx-blog.env.example /etc/rustjx-blog.env
+sudoedit /etc/rustjx-blog.env
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now rustjx-blog.service
+sudo journalctl -u rustjx-blog.service -f
+```
+
+The service starts on `127.0.0.1:8080` with no demo posts. It runs under a systemd-managed user and stores data in `/var/lib/rustjx-blog`. Keep the environment file root-owned, and set `BLOG_EDITOR_PASSWORD` there if you want the editor. For public access, point your HTTPS reverse proxy at `127.0.0.1:8080` and set `RUSTJX_PUBLIC_URL` to the public HTTPS origin. Use that origin in the browser once it’s configured.
+
+Run `sudo systemctl restart rustjx-blog.service` after changing the environment file or replacing the binary. Stop the service and back up the state directory as root before moving it or editing files by hand.
+
 ## Prebuilt binaries
 
 Choose your OS and CPU from [GitHub Releases](https://github.com/skorotkiewicz/rustjx-blog/releases). The workflow targets Linux (GNU/glibc), macOS, and Windows on x86-64 and ARM64. Extract the `.tar.gz` (Linux/macOS) or `.zip` (Windows) and run `./rustjx-blog` or `.\rustjx-blog.exe` from a writable directory. Open [http://127.0.0.1:8080](http://127.0.0.1:8080). You don’t need Rust or Node.js installed to run the binary. Release archives have a companion `SHA256SUMS` file.

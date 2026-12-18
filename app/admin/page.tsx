@@ -97,7 +97,8 @@ export default function Admin({ site, enabled, signedIn, csrf, defaultAuthor, no
             <div><label htmlFor="reply_depth">Reply levels (0–5)</label>
               <input type="number" id="reply_depth" name="reply_depth" min={0} max={5} required defaultValue={site.reply_depth}/></div>
           </div>
-          <Field name="discussion_label" label="Discussion heading" value={b.discussion_label} max={60} hint="Leave blank to use “Discussion”."/>
+          <Field name="discussion_label" label="Small label above heading" value={b.discussion_label} max={60} hint="Leave blank to hide the label."/>
+          <Field name="discussion_heading" label="Discussion heading" value={b.discussion_heading} max={60} hint="Leave blank to hide the heading. Comments stay visible."/>
           <Field name="comment_prompt" label="Comment placeholder" value={b.comment_prompt} max={160}/>
         </section>
         <div className="settings-actions">

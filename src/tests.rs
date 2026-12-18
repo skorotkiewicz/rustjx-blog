@@ -932,6 +932,7 @@ async fn admin_settings_are_protected_persistent_and_applied_to_readers() {
         ("accent", "green"),
         ("feature_link", "Read more"),
         ("discussion_label", "Campfire"),
+        ("discussion_heading", ""),
         ("comment_prompt", "Join us"),
         ("default_author", "Private byline"),
         ("threads_per_page", "1"),
@@ -960,6 +961,18 @@ async fn admin_settings_are_protected_persistent_and_applied_to_readers() {
         props(get(&app, "/editor", &auth, MEDIA).await).await["defaultAuthor"],
         ""
     );
+    assert_eq!(
+        submit(&app, url, &auth, &form).await.status(),
+        StatusCode::SEE_OTHER
+    );
+    let html = bytes(get(&app, FEATURE, &viewer, "text/html").await).await;
+    let html = std::str::from_utf8(&html).unwrap();
+    assert!(html.contains("class=\"eyebrow\">Campfire</h2>"));
+    assert!(!html.contains(">Discussion</h2>"));
+    form.iter_mut()
+        .find(|field| field.0 == "discussion_heading")
+        .unwrap()
+        .1 = "Reader notes";
     let saved = submit(&app, url, &auth, &form).await;
     assert_eq!(saved.status(), StatusCode::SEE_OTHER);
     assert_eq!(saved.headers()[header::LOCATION], "/admin?notice=saved");
@@ -982,6 +995,8 @@ async fn admin_settings_are_protected_persistent_and_applied_to_readers() {
             assert!(html.contains("&lt;script&gt;hello&lt;/script&gt;"));
             assert!(!html.contains("<script>hello</script>"));
         } else if path == FEATURE {
+            assert!(html.contains("class=\"eyebrow\">Campfire</p>"));
+            assert!(html.contains("id=\"discussion-heading\">Reader notes</h2>"));
             assert!(html.contains("Comments are closed.") && html.contains("Sam Rivera"));
             assert!(!html.contains("class=\"vote-control\"") && !html.contains("Leave a comment"));
         } else if path == "/admin" {

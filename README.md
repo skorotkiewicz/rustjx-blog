@@ -28,7 +28,7 @@ Open [Admin](http://127.0.0.1:8080/admin) from the footer and sign in with the e
 - **Site & search**: change the site name, browser title tagline, meta description, and default author. The meta description is used for the homepage and archive, including their Open Graph descriptions. Individual notes use their own summaries.
 - **Appearance**: customize the logo text, accent color, navigation labels, and footer.
 - **Homepage & archive**: edit the visible introductions, archive heading, featured note link text, and number of notes per page.
-- **Discussion**: control new comments, note and comment votes, thread pagination, reply depth, and comment prompts. Set depth to zero for top-level comments only. Closing comments or lowering depth preserves existing threads. Disabling voting keeps existing votes.
+- **Discussion**: edit the small label and heading separately. Clear either field to hide that line without hiding comments. You can also control new comments, note and comment votes, thread pagination, reply depth, and comment prompts. Set depth to zero for top-level comments only. Closing comments or lowering depth preserves existing threads. Disabling voting keeps existing votes.
 - **Topics** (`/admin#topics`): add topics for the editor and archive filters, or remove unused topics. Move assigned notes to another topic before removing it. Keep at least one topic. Topic changes take effect immediately and reload the page, so save other settings first.
 
 Database location, seeding, the password, and server addresses remain deployment settings. They are not editable through the browser.

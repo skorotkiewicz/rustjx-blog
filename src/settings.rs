@@ -29,9 +29,15 @@ pub struct Branding {
     pub archive_intro: String,
     pub feature_link: String,
     pub discussion_label: String,
+    #[serde(default = "default_discussion_heading")]
+    pub discussion_heading: String,
     pub comment_prompt: String,
     pub footer: String,
     pub accent: String,
+}
+
+fn default_discussion_heading() -> String {
+    "Discussion".into()
 }
 
 impl Default for Site {
@@ -49,6 +55,7 @@ impl Default for Site {
                 archive_intro: "Browse essays on life, craft, culture, and the internet.".into(),
                 feature_link: "Read the essay".into(),
                 discussion_label: "In the margins".into(),
+                discussion_heading: default_discussion_heading(),
                 comment_prompt: "What did this note bring to mind?".into(),
                 footer: "Built with RustJX and SQLite.".into(),
                 accent: "blue".into(),
@@ -132,6 +139,7 @@ impl SettingsForm {
             (&mut b.archive_intro, 500, false),
             (&mut b.feature_link, 60, true),
             (&mut b.discussion_label, 60, false),
+            (&mut b.discussion_heading, 60, false),
             (&mut b.comment_prompt, 160, false),
             (&mut b.footer, 200, false),
             (&mut author, 60, false),

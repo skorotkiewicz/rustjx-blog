@@ -126,8 +126,9 @@ h3 { font-size: 1.05rem; }
 .vote-control span { min-width: 22px; padding-inline: 3px; font: 600 .82rem var(--mono); text-align: center; }
 .discussion { border-top: 1px solid var(--line); margin-top: 32px; padding-top: 16px; }
 .discussion-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 16px; }
-.discussion-header .eyebrow { margin-bottom: 4px; }
-.discussion-header h2 { font-size: 1.25rem; }
+.discussion-header p.eyebrow { margin-bottom: 4px; }
+.discussion-header h2.eyebrow { letter-spacing: normal; }
+.discussion-header h2:not(.eyebrow) { font-size: 1.25rem; }
 .button { display: inline-flex; width: fit-content; min-height: 38px; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--line); border-radius: 4px; padding: 5px 11px; color: var(--link); background: var(--panel); font-size: .88rem; font-weight: 600; }
 .button:hover { border-color: var(--link); }
 .button-outline { background: transparent; }
@@ -152,7 +153,9 @@ h3 { font-size: 1.05rem; }
 .composer-author input { min-height: 36px; padding: 5px 10px 5px 34px; background: var(--panel); }
 .composer-author:focus-within { color: var(--link); }
 .composer-actions .button { margin-left: auto; min-height: 36px; border-radius: 6px; font-size: .84rem; }
-.composer-actions .button:hover { background: var(--link); color: var(--page); }
+@media not all and (pointer: coarse) and (hover: none) {
+  .composer-actions .button:hover { background: var(--link); color: var(--page); }
+}
 .comment-list { list-style: none; padding: 0; margin: 28px 0 0; }
 .comment-list > .comment + .comment { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
 .comment-content { display: flex; gap: 12px; padding-block: 6px; }

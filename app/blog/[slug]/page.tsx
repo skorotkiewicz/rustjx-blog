@@ -71,6 +71,7 @@ function CommentThread({ comment, ...context }: ThreadProps) {
 export default function Post({ site, discussion, bodyHtml, csrf, canEdit, notice }: Props) {
   const { article, comments, page, pages } = discussion;
   const slug = article.slug;
+  const { discussion_label: label, discussion_heading: heading } = site.branding;
   const discussionNotice = notice === "Your comment is live." || notice === "Your reply is live." || notice === "Comment removed.";
   return <div className="reading article-page">
     <article>
@@ -94,8 +95,10 @@ export default function Post({ site, discussion, bodyHtml, csrf, canEdit, notice
     <section className="discussion" id="discussion" aria-labelledby="discussion-heading">
       <header className="discussion-header">
         <div>
-          {site.branding.discussion_label && <p className="eyebrow">{site.branding.discussion_label}</p>}
-          <h2 id="discussion-heading">Discussion</h2>
+          {label && heading && <p className="eyebrow">{label}</p>}
+          <h2 id="discussion-heading" className={heading ? undefined : label ? "eyebrow" : "sr-only"}>
+            {heading || label || "Comments"}
+          </h2>
         </div>
         <span className="result-count">{article.comment_count} {article.comment_count === 1 ? "comment" : "comments"}</span>
       </header>

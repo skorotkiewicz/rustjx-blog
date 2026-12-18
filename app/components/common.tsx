@@ -62,7 +62,7 @@ export type Site = {
   branding: {
     name: string; mark: string; tagline: string; description: string;
     home_label: string; archive_label: string; intro: string; archive_title: string;
-    archive_intro: string; feature_link: string; discussion_label: string;
+    archive_intro: string; feature_link: string; discussion_label: string; discussion_heading: string;
     comment_prompt: string; footer: string; accent: string;
   };
   notes_per_page: number; threads_per_page: number; reply_depth: number;

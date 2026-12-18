@@ -244,7 +244,13 @@ h3 { font-size: 1.05rem; }
 .article-prose th, .article-prose td { border: 1px solid var(--line); padding: 5px 10px; }
 .article-prose th { background: var(--panel); }
 .article-prose :not(pre) > code { font: .85em var(--mono); background: var(--panel); border-radius: 3px; padding: 2px 4px; }
-.article-prose pre { max-width: 100%; overflow: auto; margin: 0 0 16px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font: .84rem/1.6 var(--mono); tab-size: 4; }
+.article-prose pre {
+  max-width: 100%; overflow: auto; margin: 0 0 16px; padding: 12px 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
+  font: .84rem/1.6 var(--mono); tab-size: 4;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 75%, transparent) transparent;
+}
 .article-prose pre code { font: inherit; }
 .code-block { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; margin-bottom: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
 .article-prose .code-block > pre { margin: 0; border: 0; background: transparent; }

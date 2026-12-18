@@ -15,6 +15,7 @@
   <a class="skip" href="#content">Skip to content</a>
   <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
     <symbol id="external" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
     <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol>
     <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.1.8-.25.8-.56v-2.17c-3.24.7-3.92-1.37-3.92-1.37-.52-1.34-1.29-1.7-1.29-1.7-1.06-.72.08-.71.08-.71 1.17.08 1.78 1.19 1.78 1.19 1.04 1.78 2.73 1.26 3.39.96.1-.75.4-1.26.74-1.55-2.58-.29-5.3-1.29-5.3-5.75 0-1.27.45-2.31 1.2-3.13-.12-.29-.52-1.47.11-3.08 0 0 .99-.31 3.2 1.2a11 11 0 0 1 5.84 0c2.22-1.51 3.2-1.2 3.2-1.2.63 1.61.23 2.79.11 3.08a4.5 4.5 0 0 1 1.2 3.13c0 4.47-2.72 5.45-5.31 5.74.42.36.79 1.07.79 2.16v3.2c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></symbol>
@@ -24,7 +25,7 @@
       <a class="brand" href="#top"><img src="assets/mark.svg" width="36" height="36" alt="">RustJX Blog</a>
       <nav id="navigation" aria-label="Main">
         <a href="#features">Features</a>
-        <a href="#quick-start">Quick start</a>
+        <a href="#downloads">Install</a>
         <a href="#configuration">Configuration</a>
         <a href="#faq">FAQ</a>
       </nav>
@@ -42,7 +43,7 @@
           <h1>Your blog.<br><span>One binary.</span></h1>
           <p class="lead">A portable blog server built with Rust and RustJX. Write in Markdown, host your own discussions, and keep everything in plain files. No database required.</p>
           <div class="actions">
-            <a class="button primary" href="#quick-start">Get started <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+            <a class="button primary" href="#downloads">Get started <svg aria-hidden="true"><use href="#arrow"/></svg></a>
             <a class="button" id="preview" href="assets/journal.webp">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>Preview blog
             </a>
@@ -77,10 +78,57 @@
       </div>
     </section>
 
+    <section class="wrap section" id="downloads">
+      <p class="label">Installation</p>
+      <h2>Get RustJX Blog</h2>
+      <p>Pick a binary for your OS and CPU. No Rust or Node.js is needed to run it. See the <a href="https://github.com/skorotkiewicz/rustjx-blog/releases/latest">latest release</a> for release notes, or download <a href="https://github.com/skorotkiewicz/rustjx-blog/releases/latest/download/SHA256SUMS">SHA-256 checksums</a> to verify your archive.</p>
+      <div class="download-grid">
+        <div class="download-card">
+          <h3>Linux <code>.tar.gz</code></h3>
+          <ul>
+            <li><a href="https://github.com/skorotkiewicz/rustjx-blog/releases/latest/download/rustjx-blog-x86_64-unknown-linux-gnu.tar.gz" aria-label="Download Linux x86-64"><svg aria-hidden="true"><use href="#download"/></svg> x86-64</a></li>
+            <li><a href="https://github.com/skorotkiewicz/rustjx-blog/releases/latest/download/rustjx-blog-aarch64-unknown-linux-gnu.tar.gz" aria-label="Download Linux ARM64"><svg aria-hidden="true"><use href="#download"/></svg> ARM64</a></li>
+          </ul>
+        </div>
+        <div class="download-card">
+          <h3>macOS <code>.tar.gz</code></h3>
+          <ul>
+            <li><a href="https://github.com/skorotkiewicz/rustjx-blog/releases/latest/download/rustjx-blog-x86_64-apple-darwin.tar.gz" aria-label="Download macOS x86-64"><svg aria-hidden="true"><use href="#download"/></svg> x86-64</a></li>
+            <li><a href="https://github.com/skorotkiewicz/rustjx-blog/releases/latest/download/rustjx-blog-aarch64-apple-darwin.tar.gz" aria-label="Download macOS ARM64"><svg aria-hidden="true"><use href="#download"/></svg> ARM64</a></li>
+          </ul>
+        </div>
+        <div class="download-card">
+          <h3>Windows <code>.zip</code></h3>
+          <ul>
+            <li><a href="https://github.com/skorotkiewicz/rustjx-blog/releases/latest/download/rustjx-blog-x86_64-pc-windows-msvc.zip" aria-label="Download Windows x86-64"><svg aria-hidden="true"><use href="#download"/></svg> x86-64</a></li>
+            <li><a href="https://github.com/skorotkiewicz/rustjx-blog/releases/latest/download/rustjx-blog-aarch64-pc-windows-msvc.zip" aria-label="Download Windows ARM64"><svg aria-hidden="true"><use href="#download"/></svg> ARM64</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="split writing">
+        <div>
+          <h3>Run a downloaded binary</h3>
+          <p>Extract the archive into a writable directory. Open a terminal there and run <code>./rustjx-blog</code> on Linux or macOS, or <code>.\rustjx-blog.exe</code> in PowerShell. Then open <a href="http://127.0.0.1:8080/">127.0.0.1:8080</a>.</p>
+          <a class="text-link" href="#quick-start">Build from source instead <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+        <div id="aur">
+          <h3>Arch Linux (AUR)</h3>
+          <p>Install <a href="https://aur.archlinux.org/packages/rustjx-blog-bin">rustjx-blog-bin</a> using your AUR helper. The package includes a systemd unit but does not start it automatically.</p>
+          <div class="console small">
+            <div class="console-bar"><span><b>&gt;_</b> Arch Linux</span></div>
+            <pre><code>paru -S rustjx-blog-bin
+sudoedit /etc/rustjx-blog.env
+sudo systemctl enable --now rustjx-blog.service</code></pre>
+          </div>
+          <p>The service listens on <a href="http://127.0.0.1:8080/">127.0.0.1:8080</a>, starts without sample posts, and keeps its files in <code>/var/lib/rustjx-blog</code>.</p>
+        </div>
+      </div>
+    </section>
+
     <section class="wrap section split" id="quick-start">
       <div>
-        <p class="label">Getting started</p>
-        <h2>Quick start</h2>
+        <p class="label">Development</p>
+        <h2>Build from source</h2>
         <p>Install <a href="https://www.rust-lang.org/tools/install">stable Rust</a>, <a href="https://nodejs.org/">Node.js with npm</a>, and Git. Run these commands in a terminal to start a local blog with sample posts. For an empty blog, set <code>BLOG_SEED=0</code> before the first run and on each restart.</p>
         <p>When the server is ready, open <a href="http://127.0.0.1:8080/">127.0.0.1:8080 <svg aria-hidden="true"><use href="#external"/></svg></a>. Explore the journal, search the archive, or try a comment.</p>
         <a class="text-link" href="#publishing">Enable the editor <svg aria-hidden="true"><use href="#arrow"/></svg></a>
@@ -106,18 +154,17 @@ cargo rustjx dev</code></pre>
       <div class="split writing">
         <div>
           <h3>Write in the browser</h3>
-          <p>Stop the server with <kbd>Ctrl</kbd> + <kbd>C</kbd>. Set <code>BLOG_EDITOR_PASSWORD</code> to a unique secret of at least 16 characters, then restart. In Bash, use a hidden prompt:</p>
+          <p>Set <code>BLOG_EDITOR_PASSWORD</code> to a unique secret of at least 16 characters, then restart. If you use <a href="#aur">the AUR service</a>, set it in <code>/etc/rustjx-blog.env</code> and run <code>sudo systemctl restart rustjx-blog.service</code>. If you run from a terminal, stop the server with <kbd>Ctrl</kbd> + <kbd>C</kbd>. In Bash, use a hidden prompt:</p>
           <div class="console small">
             <div class="console-bar"><span><b>&gt;_</b> Bash</span></div>
             <pre><code>read -rs -p 'Password: ' BLOG_EDITOR_PASSWORD
-export BLOG_EDITOR_PASSWORD
-cargo rustjx dev</code></pre>
+export BLOG_EDITOR_PASSWORD</code></pre>
           </div>
-          <p>Choose <strong>Panel</strong> in the footer to sign in at <a href="http://127.0.0.1:8080/editor">/editor</a>. Use <strong>Admin</strong> to change branding, add topics, or manage discussions.</p>
+          <p>For a terminal install, start the blog again with the same command. Then choose <strong>Panel</strong> in the footer to sign in at <a href="http://127.0.0.1:8080/editor">/editor</a>. Use <strong>Admin</strong> to change branding, add topics, or manage discussions.</p>
         </div>
         <div>
           <h3>Or use your favorite text editor</h3>
-          <p>With the server stopped, save this file in <code>data/posts/</code>. Use an existing topic. Restart the server to read your post at <code>/blog/a-quiet-morning</code>.</p>
+          <p>With the server stopped, save this file in <code>posts/</code> under your data directory (<code>data/</code> by default). Use an existing topic. Restart the server to read your post at <code>/blog/a-quiet-morning</code>.</p>
           <div class="console small">
             <div class="console-bar"><span><b>#</b> a-quiet-morning.md</span></div>
             <pre><code>---
@@ -152,12 +199,12 @@ I spent the morning **outside**.</code></pre>
       <div>
         <p class="label">Deployment</p>
         <h2>Run it on your server</h2>
-        <p>After the quick start, stop the development server and build for your host’s operating system and CPU. Copy <code>target/release/rustjx-blog</code> to the host. Run it from a writable directory behind an HTTPS reverse proxy.</p>
+        <p>Use a <a href="#downloads">prebuilt binary</a> for your host, or build from source and copy <code>target/release/rustjx-blog</code> to the host. Run it from a writable directory behind an HTTPS reverse proxy.</p>
         <p>Replace the example domain, pass your editor password through your host’s secret settings, and rate-limit sign-ins, comments, and votes at the proxy.</p>
       </div>
       <div>
         <div class="console">
-          <div class="console-bar"><span><b>&gt;_</b> Build machine</span></div>
+          <div class="console-bar"><span><b>&gt;_</b> Build machine (from source only)</span></div>
           <pre><code>cargo rustjx build</code></pre>
         </div>
         <div class="console small">

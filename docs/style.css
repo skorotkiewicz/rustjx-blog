@@ -78,6 +78,13 @@ h1 span { color: var(--orange); }
 .section strong { font-weight: 630; color: var(--ink); }
 .text-link { gap: 8px; font-weight: 620; margin-top: 23px; width: fit-content; }
 .text-link svg { color: var(--orange); }
+.download-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-block: 28px 0; }
+.download-card { padding: clamp(14px, 2vw, 22px); border: 1px solid var(--line); border-radius: 10px; background: #f5f4ee; }
+.download-card h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 1.15rem; letter-spacing: -.03em; }
+.download-card h3 code { color: var(--text); font-size: .79rem; letter-spacing: 0; }
+.download-card ul { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 14px 0 0; list-style: none; }
+.download-card a { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); font-size: .87rem; font-weight: 580; }
+.download-card svg { color: var(--orange); }
 kbd, code { font: .9em var(--mono); }
 p code, kbd { color: #33332e; border: 1px solid var(--line); background: #f3f2ec; padding: .07em .28em; border-radius: 4px; overflow-wrap: anywhere; }
 .console { color: #f8f6f0; background: #22231f; border-radius: 13px; overflow: hidden; box-shadow: 0 6px 12px #2923140c; }
@@ -173,6 +180,7 @@ dialog img:not([hidden]) { display: block; width: 100%; height: auto; }
   .capabilities > div:nth-child(n) { padding: 0 0 0 48px; border: 0; position: relative; }
   .capabilities svg { position: absolute; left: 0; top: 0; width: 28px; height: 28px; }
   .capabilities p { margin-top: 4px; }
+  .download-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .console pre { padding: 16px; font-size: .8rem; }
   .console-bar { padding: 0 12px 0 16px; }
   .preview-bar button { padding: 0 8px; font-size: .8rem; }

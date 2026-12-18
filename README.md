@@ -1,108 +1,37 @@
-# Margin Notes
+<div align="center">
+  <img src="docs/assets/mark.svg" width="84" height="84" alt="RustJX Blog terminal logo">
+  <h1>RustJX Blog</h1>
+  <p><strong>Your blog. One binary.</strong></p>
+  <p>A self-hosted blog server with Markdown posts, threaded discussions, and no database.</p>
+  <p>
+    <a href="https://www.rust-lang.org/"><img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-b84119?style=flat-square&amp;logo=rust&amp;logoColor=white"></a>
+    <a href="https://rustjx.com/"><img alt="Powered by RustJX" src="https://img.shields.io/badge/powered%20by-RustJX-20232a?style=flat-square"></a>
+    <a href="README-dev.md#file-storage"><img alt="Storage: Markdown and JSON" src="https://img.shields.io/badge/storage-Markdown%20%2B%20JSON-176345?style=flat-square"></a>
+    <a href="https://github.com/skorotkiewicz/rustjx-blog/releases"><img alt="Binaries: Linux, macOS, and Windows" src="https://img.shields.io/badge/binaries-Linux%20%7C%20macOS%20%7C%20Windows-254a99?style=flat-square"></a>
+  </p>
+  <p><a href="docs/assets/journal.webp">Preview the blog</a> · <a href="https://github.com/skorotkiewicz/rustjx-blog/releases">Releases</a> · <a href="README-dev.md">Developer guide</a></p>
+</div>
 
-A server-rendered blog built with RustJX, React, and Axum, backed by Markdown and JSON files. The journal includes a searchable, filterable archive, threaded post discussions, and up/down voting on both posts and comments. Reading, voting, commenting, and editing all work without client-side JavaScript.
+## Quick start
 
-## Run locally
+If a [prebuilt release](https://github.com/skorotkiewicz/rustjx-blog/releases) is available for your platform, extract it and run `./rustjx-blog` (Linux/macOS) or `.\rustjx-blog.exe` (Windows) from a writable directory. No Rust or Node.js installation is needed for the prebuilt binary.
 
-Use stable Rust, npm, and the RustJX CLI. If the CLI isn't installed, run `cargo install cargo-rustjx --locked` (or install from the local checkout with `cargo install --locked --path resources/rustjx/cli`).
+To run from source, install stable Rust and Node.js with npm, then run:
 
 ```sh
-npm install
+git clone -b fs https://github.com/skorotkiewicz/rustjx-blog.git
+cd rustjx-blog
+cargo install cargo-rustjx --version 0.3.0 --locked
+npm ci
 cargo rustjx dev
 ```
 
-Open [http://127.0.0.1:8080](http://127.0.0.1:8080). The app creates `data/` and seeds it with sample essays and a comment by default. Comments, votes, and published notes survive restarts. Clearing cookies resets a browser's voting identity; this is one vote per browser cookie, not one vote per person.
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080) to see the sample journal. For an empty blog, set `BLOG_SEED=0` before the first start. To publish, set `BLOG_EDITOR_PASSWORD` to a unique password of at least 16 characters before starting the server, then sign in through **Panel** in the footer.
 
-To enable site settings, publishing, and moderation, set a strong, unique editor password of at least 16 characters before starting the server. For example, from Bash or Zsh:
+## What’s inside
 
-```sh
-export BLOG_EDITOR_PASSWORD="$(openssl rand -hex 24)"
-printf '%s\n' "$BLOG_EDITOR_PASSWORD"
-cargo rustjx dev
-```
+- **Markdown publishing** with a browser editor, code highlighting, and a searchable archive.
+- **Threaded replies and voting** without reader accounts. Moderate discussions from the blog.
+- **Portable storage**: copy `data/` to move your posts, comments, votes, and settings.
 
-## Admin panel
-
-Open [Panel](http://127.0.0.1:8080/editor) from the footer and sign in with the editor password. You’ll land in the editor. Once signed in, you’ll find **Editor** and **Admin** in the header. They share a session. Choose **Save settings** to apply all sections immediately. Settings persist in `settings.json` across restarts.
-
-- **Site & search**: change the site name, browser title tagline, meta description, and default author. The meta description is used for the homepage and archive, including their Open Graph descriptions. Individual notes use their own summaries.
-- **Appearance**: customize the logo text, accent color, navigation labels, and footer. **Color mode** lets readers choose System, Light, or Dark in the header by default. The browser remembers explicit choices in a cookie for a year; System clears it and follows the device. Choose **Light only** or **Dark only** to hide the switch and override reader preferences without deleting them.
-- **Homepage & archive**: edit the visible introductions, archive heading, featured note link text, and number of notes per page.
-- **Discussion**: edit the small label and heading separately. Clear either field to hide that line without hiding comments. You can also control new comments, note and comment votes, thread pagination, reply depth, and comment prompts. Set depth to zero for top-level comments only. Closing comments or lowering depth preserves existing threads. Disabling voting keeps existing votes.
-- **Topics** (`/admin#topics`): add topics for the editor and archive filters, or remove unused topics. Move assigned notes to another topic before removing it. Keep at least one topic. Topic changes take effect immediately and reload the page, so save other settings first.
-
-Data directory, seeding, the password, and server addresses remain deployment settings. They are not editable through the browser.
-
-## Publishing
-
-Sign in at `/editor` to publish, edit, or delete notes. Enter your name in **Author** when publishing a new note. The editor remembers the last published byline for the next new note. Editing an existing note does not change that default. To feature a post, open it in the editor and click **Feature on homepage**. Only one post is featured at a time; **Remove feature** leaves the homepage without a featured post. To remove a comment, sign in and open its article. Editor sessions expire after eight hours or when the server restarts. Posts, comments, and replies support Markdown (including tables, task lists, and footnotes). Specify a language on a fenced code block (for example, `rust`) for syntax highlighting. Raw HTML is displayed as text, and unsafe URLs are removed. Comments do not load embedded images. Click **Reply** beneath a comment to start or continue a thread. Replies can nest up to five levels; moderating a parent comment preserves its replies.
-
-## File storage
-
-- `data/posts/<slug>.md` — YAML front matter followed by the Markdown body. The filename sets the URL. Editing a title in the editor keeps the slug and publication date.
-- `data/comments/<slug>.json` — post votes and a `comments` array. Each comment has its own `votes` and nested `replies`. Newest threads come first, with replies in chronological order.
-- `data/settings.json` — site settings, topics, default author, featured slug, ID counters and seeding state. The editor password stays in the environment.
-
-For example, `data/posts/a-quiet-morning.md` is served at `/blog/a-quiet-morning`:
-
-```markdown
----
-title: A quiet morning
-date: 2026-06-08T12:00:00Z
-topic: Life
-author: Ellis Reed
-excerpt: Notes from the garden.
----
-I spent the morning **outside**.
-```
-
-You can also write Markdown files by hand. Use a URL-safe slug (letters, digits, hyphens or underscores), a UTC date as above and a topic from settings. `excerpt` and the editor-generated `id` are optional for new files. A missing comments file counts as an empty discussion until the first comment or vote. Keep the data directory private: vote records contain visitor IDs. Use one server process per directory and stop it before making manual changes to avoid conflicting writes.
-
-## Configuration
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `BLOG_DATA_DIR` | `data` | Directory for all blog files; keep it on a writable persistent volume. |
-| `BLOG_SEED` | enabled | Set to `0` on every start to skip the one-time demo content. |
-| `BLOG_EDITOR_PASSWORD` | unset | Leave unset to disable admin and editor access. |
-| `RUSTJX_ADDR` | `127.0.0.1:8080` | Listen address. |
-| `RUSTJX_PUBLIC_URL` | local listen URL | Canonical origin. Required for wildcard listeners. An HTTPS URL enables Secure cookies. |
-
-For a public deployment, use HTTPS with a reverse proxy, set `RUSTJX_PUBLIC_URL` to the public HTTPS origin, add request and rate limits for comments, votes and login, and back up the entire data directory with the server stopped. This is a single-editor, single-instance app, not an account or anti-spam system.
-
-## Prebuilt binaries
-
-Choose your OS and CPU from [GitHub Releases](https://github.com/skorotkiewicz/rustjx-blog/releases). The workflow targets Linux (GNU/glibc), macOS, and Windows on x86-64 and ARM64. Extract the `.tar.gz` (Linux/macOS) or `.zip` (Windows) and run `./rustjx-blog` or `.\rustjx-blog.exe` from a writable directory. Open [http://127.0.0.1:8080](http://127.0.0.1:8080). You don’t need Rust or Node.js installed to run the binary. Release archives have a companion `SHA256SUMS` file.
-
-To publish a release, tag a commit containing the release workflow and push the tag:
-
-```sh
-git tag -a v0.1.0 -m "RustJX Blog v0.1.0"
-git push origin v0.1.0
-```
-
-Tags beginning with `v` trigger a release after all six packaged builds pass their startup checks. Tags such as `v0.2.0-rc.1` produce prereleases. The workflow can also be run manually to build artifacts without publishing.
-
-## Build and test
-
-```sh
-cargo rustjx check    # Check TypeScript
-cargo rustjx build    # Bundle React/CSS and compile the release binary
-cargo test --locked   # Run the blog integration tests (assets must be built first)
-```
-
-The release executable is `target/release/rustjx-blog`. Release builds use ThinLTO and strip symbols to keep the portable binary smaller; development builds are unchanged. Page components and their sibling Rust loaders live under `app/`. Static HTML generation is disabled so that posts and discussions always reflect persisted changes.
-
-### Markdown example
-
-````markdown
-## A tiny Rust example
-
-This is **Markdown** with a highlighted code block:
-
-```rust
-fn main() {
-    println!("Hello, Margin Notes!");
-}
-```
-````
+See the [developer guide](README-dev.md) for deployment, configuration, and `just` recipes, or browse the [static project site](docs/).

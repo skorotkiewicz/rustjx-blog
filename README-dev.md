@@ -91,6 +91,18 @@ cargo rustjx build    # Bundle React/CSS and compile the release binary
 cargo test --locked   # Run the blog integration tests (assets must be built first)
 ```
 
+If you use [just](https://just.systems/), run `just` to list the development recipes:
+
+```sh
+just setup         # Install the RustJX CLI and npm dependencies
+just dev           # Build the frontend and serve the blog locally
+just verify        # Check formatting, TypeScript, Clippy, and tests
+just build         # Build the standalone release binary
+just docs         # Preview docs/ on http://127.0.0.1:8000 (Python 3)
+```
+
+Checks reuse the generated frontend assets, or build them if missing. After frontend changes, run `just dev` or `just build` to refresh the assets used by the integration tests. To try the app without touching your usual data, run `BLOG_DATA_DIR=data/dev-empty BLOG_SEED=0 just dev` (Bash or Zsh).
+
 The release executable is `target/release/rustjx-blog`. Release builds use ThinLTO and strip symbols to keep the portable binary smaller; development builds are unchanged. Page components and their sibling Rust loaders live under `app/`. Static HTML generation is disabled so that posts and discussions always reflect persisted changes.
 
 ### Markdown example

@@ -83,6 +83,7 @@ async fn journal_reader_and_editor_workflows() {
     let home = std::str::from_utf8(&home).unwrap();
     assert!(home.contains("The quiet work of paying attention"));
     assert!(home.contains("class=\"note-list\""));
+    assert!(!home.contains("type=\"search\""));
     assert!(!home.contains("<figure") && !home.contains("<img"));
     let home_data = props(get(&app, "/", "", MEDIA).await).await;
     assert_eq!(
@@ -95,6 +96,16 @@ async fn journal_reader_and_editor_workflows() {
             .status(),
         StatusCode::NOT_FOUND
     );
+    let archive_page = bytes(get(&app, "/blog?q=personal", "", "text/html").await).await;
+    let archive_page = std::str::from_utf8(&archive_page).unwrap();
+    assert_eq!(archive_page.matches("type=\"search\"").count(), 1);
+    let search_form = archive_page
+        .split("<form ")
+        .filter_map(|part| part.split_once('>').map(|(tag, _)| tag))
+        .find(|tag| tag.contains("class=\"archive-search-form\""))
+        .unwrap();
+    assert!(search_form.contains("action=\"/blog#notes\""));
+    assert!(archive_page.contains("Search results"));
     let search = props(get(&app, "/blog?topic=Technology&q=personal", "", MEDIA).await).await;
     assert_eq!(search["archive"]["count"], 1);
     assert_eq!(search["archive"]["notes"][0]["slug"], "a-smaller-internet");

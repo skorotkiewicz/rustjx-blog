@@ -53,7 +53,6 @@ h3 { font-size: 1.05rem; }
 .wordmark-icon { color: var(--link); }
 .site-nav, .footer-inner nav { display: flex; align-items: center; gap: 16px; font-size: .88rem; }
 .site-nav a, .footer-inner nav a { white-space: nowrap; }
-.site-nav .nav-search { display: grid; place-items: center; min-width: 28px; min-height: 32px; }
 .footer-inner { border-top: 1px solid var(--line); padding-block: 19px 24px; color: var(--muted); }
 .footer-inner p { margin-top: 4px; font-size: .8rem; }
 .footer-inner .wordmark { font-size: .8rem; }
@@ -77,10 +76,10 @@ h3 { font-size: 1.05rem; }
 .topic-list { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; font: .78rem/1.7 var(--mono); }
 .topic-list a { overflow-wrap: anywhere; }
 .topic-list a[aria-current], .archive-sort nav a[aria-current] { color: var(--ink); font-weight: 700; }
-.search-form { flex: 0 0 min(185px, 34%); display: flex; border: 1px solid var(--line); border-radius: 4px; }
-.search-form input { width: 100%; min-width: 0; border: none; background: none; padding: 5px 0 5px 8px; font-size: .83rem; color: var(--ink); }
-.search-form button { padding: 6px 9px; border: none; color: var(--link); background: transparent; }
-.search-form button:hover { background: var(--panel); }
+.archive-search-form { flex: 0 1 11rem; min-width: 0; display: flex; border: 1px solid var(--line); border-radius: 4px; }
+.archive-search-form input[type="search"] { width: 100%; min-width: 0; border: none; background: none; padding: 5px 0 5px 8px; font-size: .83rem; color: var(--ink); }
+.archive-search-form button { padding: 6px 9px; border: none; border-inline-start: 1px solid var(--line); color: var(--link); background: transparent; }
+.archive-search-form button:hover { background: var(--panel); }
 .archive-sort { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; color: var(--muted); font-size: .8rem; }
 .archive-sort > span { overflow-wrap: anywhere; }
 .archive-sort nav { display: flex; gap: 12px; white-space: nowrap; }
@@ -166,7 +165,7 @@ h3 { font-size: 1.05rem; }
   .header-inner { padding-block: 12px; flex-wrap: wrap; gap: 5px 12px; }
   .site-nav, .footer-inner nav { gap: 10px; }
   .archive-controls { flex-direction: column; align-items: stretch; }
-  .search-form { flex-basis: auto; }
+  .archive-search-form { flex-basis: auto; }
   .row-link { grid-template-columns: 86px minmax(0, 1fr); gap: 3px 8px; }
   .row-tail { grid-column: 2; }
   .footer-inner { align-items: start; flex-wrap: wrap; }

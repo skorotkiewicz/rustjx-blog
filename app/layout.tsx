@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Icon } from "./components/common";
 
 export default function Layout({ children }: { children: ReactNode }) {
   return <>
@@ -10,7 +9,6 @@ export default function Layout({ children }: { children: ReactNode }) {
         <nav className="site-nav" aria-label="Main">
           <a href="/" data-rustjx-link>Journal</a>
           <a href="/blog" data-rustjx-link>Archive</a>
-          <a className="nav-search" href="/blog#search" aria-label="Search the archive" title="Search"><Icon name="search" size={18}/></a>
         </nav>
       </div>
     </header>

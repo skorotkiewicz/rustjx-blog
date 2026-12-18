@@ -158,7 +158,7 @@ h3 { font-size: 1.05rem; }
 }
 .comment-list { list-style: none; padding: 0; margin: 28px 0 0; }
 .comment-list > .comment + .comment { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
-.comment-content { display: flex; gap: 12px; padding-block: 6px; }
+.comment-content { padding-block: 6px; }
 /* Vote and reply redirects target the list item; only date links target the content. */
 .comment-content:target { background: var(--panel); border-radius: 6px; box-shadow: 0 0 0 6px var(--panel); }
 .comment-replies { list-style: none; margin: 8px 0 0 15px; padding: 0 0 0 28px; border-inline-start: 1px solid var(--line); }
@@ -172,10 +172,8 @@ h3 { font-size: 1.05rem; }
 .comment-reply .composer { margin-top: 8px; }
 .comment-actions .vote-control { background: transparent; }
 .comment-actions .vote-control button { width: 30px; height: 30px; }
-.comment-avatar { display: grid; place-items: center; width: 32px; height: 32px; background: var(--panel); border-radius: 50%; flex: none; color: var(--link); font: 700 .9rem var(--mono); }
-.comment-copy { flex: 1; min-width: 0; }
-.comment-copy header, .comment-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
-.comment-copy strong { overflow-wrap: anywhere; }
+.comment-content > header, .comment-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.comment-content > header strong { overflow-wrap: anywhere; }
 .comment-date { color: var(--muted); font-size: .78rem; text-decoration: none; }
 .comment-date:hover, .comment-date:focus-visible { color: var(--link); text-decoration: underline; }
 .comment-help { margin-top: 4px; color: var(--muted); font-size: .8rem; }
@@ -220,7 +218,6 @@ h3 { font-size: 1.05rem; }
   .composer-author { flex-basis: 8.5rem; }
   .composer textarea, .composer input { font-size: 1rem; }
   .comment-replies { margin-left: 6px; padding-left: 12px; }
-  .comment-replies .comment-avatar { display: none; }
   .header-inner { padding-block: 12px; flex-wrap: wrap; gap: 5px 12px; }
   .site-nav, .footer-inner nav { gap: 10px; }
   .archive-controls { flex-direction: column; align-items: stretch; }

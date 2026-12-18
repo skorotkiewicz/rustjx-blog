@@ -44,23 +44,20 @@ function CommentThread({ comment, ...context }: ThreadProps) {
   return <li className="comment" id={`comment-${comment.id}`}>
     <div className="comment-content" id={`permalink-${comment.id}`}>
       {comment.deleted ? <p className="quiet removed-comment">Comment removed.</p> : <>
-        <div className="comment-avatar" aria-hidden="true">{Array.from(comment.author)[0]?.toLocaleUpperCase("en")}</div>
-        <div className="comment-copy">
-          <header>
-            <strong>{comment.author}</strong>
-            <a className="comment-date" href={`/blog/${slug}?focus=${comment.id}#permalink-${comment.id}`} title="Link to this comment">
-              <NoteDate value={comment.created_at}/>
-            </a>
-          </header>
-          <MarkdownProse bodyHtml={comment.bodyHtml ?? ""} className="comment-prose"/>
-          <div className="comment-actions">
-            {context.votes && <Vote slug={slug} csrf={csrf} vote={comment.vote} score={comment.score} comment={comment.id} page={page}/>}
-            {comment.can_reply && <details className="comment-reply">
-              <summary aria-label={`Reply to ${comment.author}`}><Icon name="reply" size={15}/> Reply</summary>
-              <CommentForm slug={slug} csrf={csrf} parent={comment.id}/>
-            </details>}
-            {canEdit && <details className="moderate"><summary>Remove comment</summary><form action={`/api/editor/posts/${slug}/comments/${comment.id}/delete`} method="post"><input type="hidden" name="csrf" value={csrf}/><input type="hidden" name="page" value={page}/><button type="submit" className="danger-button">Confirm removal</button></form></details>}
-          </div>
+        <header>
+          <strong>{comment.author}</strong>
+          <a className="comment-date" href={`/blog/${slug}?focus=${comment.id}#permalink-${comment.id}`} title="Link to this comment">
+            <NoteDate value={comment.created_at}/>
+          </a>
+        </header>
+        <MarkdownProse bodyHtml={comment.bodyHtml ?? ""} className="comment-prose"/>
+        <div className="comment-actions">
+          {context.votes && <Vote slug={slug} csrf={csrf} vote={comment.vote} score={comment.score} comment={comment.id} page={page}/>}
+          {comment.can_reply && <details className="comment-reply">
+            <summary aria-label={`Reply to ${comment.author}`}><Icon name="reply" size={15}/> Reply</summary>
+            <CommentForm slug={slug} csrf={csrf} parent={comment.id}/>
+          </details>}
+          {canEdit && <details className="moderate"><summary>Remove comment</summary><form action={`/api/editor/posts/${slug}/comments/${comment.id}/delete`} method="post"><input type="hidden" name="csrf" value={csrf}/><input type="hidden" name="page" value={page}/><button type="submit" className="danger-button">Confirm removal</button></form></details>}
         </div>
       </>}
     </div>

@@ -4,6 +4,7 @@ use chrono::{SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    markdown,
     settings::{Settings, Site},
     storage::{Metadata, Post, Store, StoredComment, Threads},
 };
@@ -47,7 +48,10 @@ pub struct Article {
 pub struct Comment {
     pub id: i64,
     pub author: String,
+    #[serde(skip)]
     pub body: String,
+    #[serde(rename = "bodyHtml", skip_serializing_if = "String::is_empty")]
+    body_html: String,
     pub created_at: String,
     pub score: i64,
     pub vote: i64,
@@ -85,6 +89,22 @@ pub struct Discussion {
     pub comments: Vec<Comment>,
     pub page: i64,
     pub pages: i64,
+}
+
+impl Discussion {
+    pub fn render_markdown(&mut self) -> String {
+        self.comments.iter_mut().for_each(Comment::render_markdown);
+        markdown::render(&std::mem::take(&mut self.article.body))
+    }
+}
+
+impl Comment {
+    fn render_markdown(&mut self) {
+        if !self.deleted {
+            self.body_html = markdown::render_comment(&self.body, self.id);
+        }
+        self.replies.iter_mut().for_each(Self::render_markdown);
+    }
 }
 
 fn now() -> String {
@@ -284,6 +304,7 @@ impl StoredComment {
             id: self.id,
             author: self.author,
             body: self.body,
+            body_html: String::new(),
             created_at: self.created_at,
             deleted: self.deleted,
             can_reply: site.comments_open && !self.deleted && depth < site.reply_depth,

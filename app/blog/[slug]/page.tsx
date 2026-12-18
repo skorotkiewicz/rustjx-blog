@@ -1,4 +1,4 @@
-import { ArticleProse } from "../../components/article-prose";
+import { MarkdownProse } from "../../components/markdown-prose";
 import { Icon, NoteDate, NoteMeta, Pagination, type Article, type Comment, type Site } from "../../components/common";
 
 type Props = {
@@ -25,7 +25,8 @@ function CommentForm({ slug, csrf, parent, prompt }: { slug: string; csrf: strin
     <input type="hidden" name="csrf" value={csrf}/>
     {isReply && <input type="hidden" name="parent" value={parent}/>}
     <label className="sr-only" htmlFor={`${key}-body`}>{isReply ? "Reply" : "Comment"}</label>
-    <textarea id={`${key}-body`} name="body" placeholder={isReply ? "Write your reply…" : prompt || "Write a comment…"} rows={isReply ? 2 : 3} maxLength={1200} required/>
+    <textarea id={`${key}-body`} name="body" placeholder={isReply ? "Write your reply…" : prompt || "Write a comment…"} rows={isReply ? 2 : 3} maxLength={1200} aria-describedby={`${key}-help`} required/>
+    <p className="comment-help" id={`${key}-help`}>Markdown supported. Add a language to fenced code blocks for syntax highlighting.</p>
     <div className="composer-actions">
       <label className="composer-author">
         <Icon name="person" size={17}/><span className="sr-only">Your name</span>
@@ -51,7 +52,7 @@ function CommentThread({ comment, ...context }: ThreadProps) {
               <NoteDate value={comment.created_at}/>
             </a>
           </header>
-          <p>{comment.body}</p>
+          <MarkdownProse bodyHtml={comment.bodyHtml ?? ""} className="comment-prose"/>
           <div className="comment-actions">
             {context.votes && <Vote slug={slug} csrf={csrf} vote={comment.vote} score={comment.score} comment={comment.id} page={page}/>}
             {comment.can_reply && <details className="comment-reply">
@@ -91,7 +92,7 @@ export default function Post({ site, discussion, bodyHtml, csrf, canEdit, notice
           {site.post_votes && <Vote slug={slug} csrf={csrf} vote={article.vote} score={article.score} page={page}/>}
         </div>
       </header>
-      <ArticleProse bodyHtml={bodyHtml}/>
+      <MarkdownProse bodyHtml={bodyHtml} className="article-prose"/>
     </article>
     <section className="discussion" id="discussion" aria-labelledby="discussion-heading">
       <header className="discussion-header">

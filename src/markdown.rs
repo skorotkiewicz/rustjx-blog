@@ -20,8 +20,17 @@ static SANITIZER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     builder
 });
 
-/// Render authored Markdown. This is the only HTML passed to the article component.
+/// Render sanitized Markdown for a post.
 pub fn render(source: &str) -> String {
+    render_with(source, "md-footnote-", false)
+}
+
+/// Keep comment footnotes local to each comment and don't load commenter-supplied images.
+pub fn render_comment(source: &str, id: i64) -> String {
+    render_with(source, &format!("md-comment-{id}-footnote-"), true)
+}
+
+fn render_with(source: &str, footnote_prefix: &str, comment: bool) -> String {
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
@@ -33,11 +42,13 @@ pub fn render(source: &str) -> String {
             Event::Html(raw) | Event::InlineHtml(raw) => Event::Text(raw),
             // Namespaced fragments cannot shadow existing page IDs such as `discussion`.
             Event::Start(Tag::FootnoteDefinition(name)) => Event::Start(Tag::FootnoteDefinition(
-                format!("md-footnote-{name}").into(),
+                format!("{footnote_prefix}{name}").into(),
             )),
             Event::FootnoteReference(name) => {
-                Event::FootnoteReference(format!("md-footnote-{name}").into())
+                Event::FootnoteReference(format!("{footnote_prefix}{name}").into())
             }
+            // Preserve explicit newlines in existing comments.
+            Event::SoftBreak if comment => Event::HardBreak,
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
                 let mut code = String::new();
                 for event in parser.by_ref() {
@@ -69,7 +80,16 @@ pub fn render(source: &str) -> String {
         Some(event)
     });
     let mut output = String::new();
-    html::push_html(&mut output, events);
+    html::push_html(
+        &mut output,
+        events.filter(|event| {
+            !comment
+                || !matches!(
+                    event,
+                    Event::Start(Tag::Image { .. }) | Event::End(TagEnd::Image)
+                )
+        }),
+    );
     SANITIZER.clean(&output).to_string()
 }
 

@@ -349,10 +349,12 @@ pub async fn article(
         Some("removed") => Some("Comment removed."),
         _ => None,
     };
-    let source = std::mem::take(&mut discussion.article.body);
-    let body_html = tokio::task::spawn_blocking(move || crate::markdown::render(&source))
-        .await
-        .map_err(Error::internal)?;
+    let (discussion, body_html) = tokio::task::spawn_blocking(move || {
+        let body_html = discussion.render_markdown();
+        (discussion, body_html)
+    })
+    .await
+    .map_err(Error::internal)?;
     let mut response = page.cache_control(NO_STORE).render(json!({ "site": site, "discussion": discussion, "bodyHtml": body_html, "csrf": csrf, "canEdit": can_edit, "notice": notice }), metadata).await;
     if let Some(fresh_cookie) = fresh_cookie {
         // The visitor ID is deliberately not included in the serialized page props.

@@ -6,7 +6,7 @@ export type Note = {
 };
 export type Article = Note & { body: string; vote: number };
 export type Comment = {
-  id: number; author: string; body: string; created_at: string; score: number; vote: number;
+  id: number; author: string; bodyHtml?: string; created_at: string; score: number; vote: number;
   deleted: boolean; can_reply: boolean; replies: Comment[];
 };
 export type Archive = {

@@ -1123,3 +1123,85 @@ async fn header_shows_editor_and_admin_only_after_sign_in() {
     let home = props(get(&app, "/", &auth, MEDIA).await).await;
     assert_eq!(home["signedIn"], false);
 }
+
+#[tokio::test]
+async fn comments_and_replies_render_sanitized_markdown_on_the_server() {
+    let folder = tempfile::tempdir().unwrap();
+    let app = router(
+        Blog::new(Store::open(folder.path(), true).unwrap(), None, false),
+        "http://127.0.0.1:8080".parse().unwrap(),
+    )
+    .unwrap();
+    let detail = get(&app, OTHER, "", MEDIA).await;
+    let viewer = cookie(&detail);
+    let detail = props(detail).await;
+    let csrf = detail["csrf"].as_str().unwrap();
+    let url = format!("/api{OTHER}/comments");
+    let body = concat!(
+        "**Bold** and `inline`.[^note]\nNext line.\n\n",
+        "```rust\nlet value = 42;\n```\n\n",
+        "[^note]: A note.\n\n",
+        "[Unsafe](javascript:bad()) ![Image description](https://example.com/image.png)\n\n",
+        "<script>alert(1)</script>"
+    );
+    let response = submit(
+        &app,
+        &url,
+        &viewer,
+        &[("csrf", csrf), ("author", "A reader"), ("body", body)],
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let comment_id = response.headers()[header::LOCATION]
+        .to_str()
+        .unwrap()
+        .rsplit_once("#comment-")
+        .unwrap()
+        .1;
+    let response = submit(
+        &app,
+        &url,
+        &viewer,
+        &[
+            ("csrf", csrf),
+            ("author", "Another reader"),
+            ("body", body),
+            ("parent", comment_id),
+        ],
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+
+    let detail = props(get(&app, OTHER, &viewer, MEDIA).await).await;
+    let root = &detail["discussion"]["comments"][0];
+    let reply = &root["replies"][0];
+    for comment in [root, reply] {
+        let rendered = comment["bodyHtml"].as_str().unwrap();
+        let id = comment["id"].as_i64().unwrap();
+        assert!(comment.get("body").is_none());
+        assert!(
+            rendered.contains("<strong>Bold</strong>") && rendered.contains("<code>inline</code>")
+        );
+        assert!(rendered.contains("<pre><code>") && rendered.contains("hl-keyword"));
+        assert!(rendered.contains("<br>\nNext line."));
+        assert!(rendered.contains(&format!("href=\"#md-comment-{id}-footnote-note\"")));
+        assert!(rendered.contains(&format!("id=\"md-comment-{id}-footnote-note\"")));
+        assert!(!rendered.contains("javascript:") && !rendered.contains("<img"));
+        assert!(rendered.contains("Image description"));
+        assert!(!rendered.contains("<script>") && rendered.contains("&lt;script&gt;"));
+    }
+    let reply_id = reply["id"].as_i64().unwrap();
+    let html = bytes(get(&app, OTHER, &viewer, "text/html").await).await;
+    let html = std::str::from_utf8(&html).unwrap();
+    assert_eq!(
+        html.matches("class=\"markdown-prose comment-prose\"")
+            .count(),
+        2
+    );
+    assert!(html.contains(&format!("id=\"md-comment-{reply_id}-footnote-note\"")));
+    assert!(html.contains("<strong>Bold</strong>"));
+    let store = Store::open(folder.path(), true).unwrap();
+    let threads = store.threads(OTHER.trim_start_matches("/blog/")).unwrap();
+    assert_eq!(threads.comments[0].body, body);
+    assert_eq!(threads.comments[0].replies[0].body, body);
+}

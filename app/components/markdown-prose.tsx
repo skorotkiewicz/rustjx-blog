@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 
-export function ArticleProse({ bodyHtml }: { bodyHtml: string }) {
+export function MarkdownProse({ bodyHtml, className }: { bodyHtml: string; className: string }) {
   const prose = useRef<HTMLDivElement>(null);
   const status = useRef<HTMLSpanElement>(null);
   // Don't replace the enhanced markup on re-renders unless the article changes.
@@ -51,7 +51,7 @@ export function ArticleProse({ bodyHtml }: { bodyHtml: string }) {
   }, [bodyHtml]);
 
   return <>
-    <div ref={prose} className="article-prose" dangerouslySetInnerHTML={markup}/>
+    <div ref={prose} className={`markdown-prose ${className}`} dangerouslySetInnerHTML={markup}/>
     <span ref={status} className="sr-only" role="status"/>
   </>;
 }

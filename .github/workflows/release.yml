@@ -1,0 +1,99 @@
+name: Release binaries
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install Rust and the RustJX CLI
+        run: |
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+          cargo install cargo-rustjx --version 0.3.0 --locked
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Check TypeScript
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: cargo rustjx check
+      - name: Build server and embed frontend assets
+        env:
+          CARGO_BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          cargo rustjx build
+          git diff --exit-code -- Cargo.lock
+      - name: Run integration tests
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: cargo test --release --locked --target ${{ matrix.target }}
+      - name: Package and smoke-test the standalone server
+        run: python .github/scripts/package-release.py ${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rustjx-blog-${{ matrix.target }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: rustjx-blog-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish archives and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: release-assets
+        shell: bash
+        run: |
+          shopt -s nullglob
+          assets=(rustjx-blog-*.tar.gz rustjx-blog-*.zip)
+          if [ "${#assets[@]}" -ne 6 ]; then
+            echo "Expected six release archives, found ${#assets[@]}" >&2
+            exit 1
+          fi
+          sha256sum -- "${assets[@]}" > SHA256SUMS
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}"

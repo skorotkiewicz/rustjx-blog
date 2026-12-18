@@ -70,6 +70,19 @@ You can also write Markdown files by hand. Use a URL-safe slug (letters, digits,
 
 For a public deployment, use HTTPS with a reverse proxy, set `RUSTJX_PUBLIC_URL` to the public HTTPS origin, add request and rate limits for comments, votes and login, and back up the entire data directory with the server stopped. This is a single-editor, single-instance app, not an account or anti-spam system.
 
+## Prebuilt binaries
+
+Choose your OS and CPU from [GitHub Releases](https://github.com/skorotkiewicz/rustjx-blog/releases). The workflow targets Linux (GNU/glibc), macOS, and Windows on x86-64 and ARM64. Extract the `.tar.gz` (Linux/macOS) or `.zip` (Windows) and run `./rustjx-blog` or `.\rustjx-blog.exe` from a writable directory. Open [http://127.0.0.1:8080](http://127.0.0.1:8080). You don’t need Rust or Node.js installed to run the binary. Release archives have a companion `SHA256SUMS` file.
+
+To publish a release, tag a commit containing the release workflow and push the tag:
+
+```sh
+git tag -a v0.1.0 -m "RustJX Blog v0.1.0"
+git push origin v0.1.0
+```
+
+Tags beginning with `v` trigger a release after all six packaged builds pass their startup checks. Tags such as `v0.2.0-rc.1` produce prereleases. The workflow can also be run manually to build artifacts without publishing.
+
 ## Build and test
 
 ```sh

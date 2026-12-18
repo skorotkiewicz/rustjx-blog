@@ -83,9 +83,7 @@ async fn journal_reader_and_editor_workflows() {
     let home = std::str::from_utf8(&home).unwrap();
     assert!(home.contains("The quiet work of paying attention"));
     assert!(home.contains("class=\"note-list\""));
-    assert!(home.contains("<details class=\"nav-search\">"));
-    assert!(home.contains("id=\"header-search-input\""));
-    assert!(!home.contains("id=\"archive-search-input\""));
+    assert!(!home.contains("type=\"search\""));
     assert!(!home.contains("<figure") && !home.contains("<img"));
     let home_data = props(get(&app, "/", "", MEDIA).await).await;
     assert_eq!(
@@ -100,11 +98,7 @@ async fn journal_reader_and_editor_workflows() {
     );
     let archive_page = bytes(get(&app, "/blog?q=personal", "", "text/html").await).await;
     let archive_page = std::str::from_utf8(&archive_page).unwrap();
-    assert!(archive_page.contains("<details class=\"nav-search\">"));
-    assert_eq!(
-        archive_page.matches("id=\"archive-search-input\"").count(),
-        1
-    );
+    assert_eq!(archive_page.matches("type=\"search\"").count(), 1);
     let search_form = archive_page
         .split("<form ")
         .filter_map(|part| part.split_once('>').map(|(tag, _)| tag))

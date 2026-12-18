@@ -356,6 +356,12 @@ async fn journal_reader_and_editor_workflows() {
     assert!(public.contains("<strong>bold</strong>") && public.contains("<pre><code>"));
     let editor = props(get(&app, "/editor?post=test-post", &auth, MEDIA).await).await;
     assert_eq!(editor["post"]["body"], source);
+    let editor_html = bytes(get(&app, "/editor?post=test-post", &auth, "text/html").await).await;
+    let editor_html = std::str::from_utf8(&editor_html).unwrap();
+    assert!(editor_html.contains("id=\"body-help\">Write in Markdown.</p>"));
+    assert!(
+        editor_html.contains("<details class=\"markdown-help\"><summary>Markdown help</summary>")
+    );
     let feature = "/api/editor/posts/test-post/feature";
     let feature_second = "/api/editor/posts/test-post-2/feature";
     let pin = [("csrf", csrf), ("featured", "true")];

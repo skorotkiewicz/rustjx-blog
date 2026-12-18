@@ -6,7 +6,7 @@
   --muted: #585e69;
   --link: #254a99;
   --line: #dbdcd8;
-  --focus: #6a3b98;
+  --focus: #506b9d;
   --danger: #992b37;
   --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
   font: 16px/1.65 system-ui, sans-serif;
@@ -22,7 +22,7 @@
     --muted: #a4acba;
     --link: #a6c1ff;
     --line: #363c48;
-    --focus: #d3b1fa;
+    --focus: #8299c4;
     --danger: #ffa9af;
   }
 }
@@ -34,6 +34,7 @@ main { flex: 1; }
 a { color: var(--link); text-underline-offset: .17em; }
 a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+:is(input, textarea, select):focus-visible { outline-offset: 1px; }
 main:focus { outline: none; }
 button, input, textarea, select { font: inherit; }
 button, summary { cursor: pointer; }
@@ -150,6 +151,12 @@ h3 { font-size: 1.05rem; }
 .topic-form input:not([type="hidden"]) { width: min(100%, 16rem); }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .form-panel .field-help { margin-bottom: 5px; font-size: .8rem; }
+.markdown-help { margin-block: 4px 2px; font-size: .8rem; }
+.markdown-help summary { width: fit-content; color: var(--link); }
+.markdown-help summary:hover { text-decoration: underline; }
+.form-panel .markdown-help p { margin-block: 5px; font-size: inherit; }
+.markdown-help pre { margin: 0; padding: 8px 10px; overflow-x: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+.markdown-help code { font: .8rem/1.5 var(--mono); }
 .editor-feature { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; margin-block: 8px 12px; }
 .editor-feature > div { flex: 1 1 18rem; }
 .editor-feature h2 { margin-bottom: 4px; }

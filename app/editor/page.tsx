@@ -54,8 +54,14 @@ export default function Editor({ enabled, signedIn, csrf, topics, archive, post,
           <div><label htmlFor="post-author">Author</label><input id="post-author" name="author" defaultValue={post?.author || "Ellis Reed"} maxLength={60} required/></div>
           <div><label htmlFor="post-topic">Topic</label><select id="post-topic" name="topic" defaultValue={post?.topic || topics[0]?.name}>{topics.map(topic => <option key={topic.name} value={topic.name}>{topic.name}</option>)}</select></div>
         </div>
-        <label htmlFor="post-body">Body</label><p className="field-help" id="body-help">Write in Markdown. For highlighted code, start a fenced block with <code>```rust</code> (or another language) and close it with <code>```</code>.</p>
+        <label htmlFor="post-body">Body</label>
+        <p className="field-help" id="body-help">Write in Markdown.</p>
         <textarea id="post-body" name="body" defaultValue={post?.body} rows={12} maxLength={20000} aria-describedby="body-help" required/>
+        <details className="markdown-help">
+          <summary>Markdown help</summary>
+          <p>For syntax highlighting, add a language after the opening backticks.</p>
+          <pre><code>{"```rust\nfn main() {}\n```"}</code></pre>
+        </details>
         <button className="button" type="submit">{post ? "Save changes" : "Publish note"} <Icon name="arrow" size={17}/></button>
       </form>
       {archive && <section className="published-list" aria-labelledby="published">

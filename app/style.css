@@ -246,6 +246,13 @@ h3 { font-size: 1.05rem; }
 .article-prose :not(pre) > code { font: .85em var(--mono); background: var(--panel); border-radius: 3px; padding: 2px 4px; }
 .article-prose pre { max-width: 100%; overflow: auto; margin: 0 0 16px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font: .84rem/1.6 var(--mono); tab-size: 4; }
 .article-prose pre code { font: inherit; }
+.code-block { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; margin-bottom: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.article-prose .code-block > pre { margin: 0; border: 0; background: transparent; }
+.code-copy { margin-block-start: 6px; margin-inline-end: 8px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--page); color: var(--ink); font-size: .8rem; line-height: 1.5; }
+.code-copy:hover { color: var(--link); }
+@media (hover: hover) and (pointer: fine) {
+  .code-block:not(:hover):not(:focus-within) .code-copy { opacity: 0; }
+}
 .article-prose .footnote-definition { margin-block-start: 14px; color: var(--muted); font-size: .9em; }
 .article-prose .footnote-definition-label { float: inline-start; margin-inline-end: 6px; }
 .article-prose .hl-comment { color: #656d63; font-style: italic; }

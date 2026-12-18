@@ -1,3 +1,4 @@
+import { ArticleProse } from "../../components/article-prose";
 import { Icon, NoteDate, NoteMeta, Pagination, type Article, type Comment, type Site } from "../../components/common";
 
 type Props = {
@@ -90,7 +91,7 @@ export default function Post({ site, discussion, bodyHtml, csrf, canEdit, notice
           {site.post_votes && <Vote slug={slug} csrf={csrf} vote={article.vote} score={article.score} page={page}/>}
         </div>
       </header>
-      <div className="article-prose" dangerouslySetInnerHTML={{ __html: bodyHtml }}/>
+      <ArticleProse bodyHtml={bodyHtml}/>
     </article>
     <section className="discussion" id="discussion" aria-labelledby="discussion-heading">
       <header className="discussion-header">

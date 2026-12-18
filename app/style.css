@@ -100,7 +100,7 @@ h3 { font-size: 1.05rem; }
 .pagination a, .text-link { display: inline-flex; align-items: center; gap: 6px; width: fit-content; font-size: .86rem; }
 .pagination a:last-child { justify-self: end; }
 /* Reading view */
-.article-page { padding-block: clamp(26px, 5vw, 44px) 64px; }
+.article-page { padding-block: 20px 64px; }
 .article-nav, .article-nav a, .article-byline { display: flex; align-items: center; }
 .article-nav { gap: 12px; margin-bottom: 22px; font-size: .86rem; }
 .article-nav a { gap: 6px; flex: none; color: var(--muted); text-decoration: none; }
@@ -124,9 +124,9 @@ h3 { font-size: 1.05rem; }
 .vote-control button[aria-pressed="true"] { color: var(--link); }
 .vote-control button[aria-pressed="true"] svg { stroke-width: 2.8; }
 .vote-control span { min-width: 22px; padding-inline: 3px; font: 600 .82rem var(--mono); text-align: center; }
-.discussion { border-top: 1px solid var(--line); margin-top: clamp(36px, 7vw, 60px); padding-top: 28px; }
+.discussion { border-top: 1px solid var(--line); margin-top: 32px; padding-top: 16px; }
 .discussion-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 16px; }
-.discussion-header h2 { font-size: 1.32rem; }
+.discussion-header h2 { letter-spacing: normal; }
 .button { display: inline-flex; width: fit-content; min-height: 38px; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--line); border-radius: 4px; padding: 5px 11px; color: var(--link); background: var(--panel); font-size: .88rem; font-weight: 600; }
 .button:hover { border-color: var(--link); }
 .button-outline { background: transparent; }

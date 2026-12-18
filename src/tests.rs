@@ -267,7 +267,7 @@ async fn journal_reader_and_editor_workflows() {
     assert_eq!(add_topic.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         add_topic.headers()[header::LOCATION],
-        "/editor?notice=topic-added#topics"
+        "/admin?notice=topic-added#topics"
     );
     let duplicate = submit(
         &app,
@@ -278,17 +278,27 @@ async fn journal_reader_and_editor_workflows() {
     .await;
     assert_eq!(
         duplicate.headers()[header::LOCATION],
-        "/editor?notice=topic-exists#topics"
+        "/admin?notice=topic-exists#topics"
     );
-    let editor = props(get(&app, "/editor?notice=topic-added", &auth, MEDIA).await).await;
+    let admin = props(get(&app, "/admin?notice=topic-added", &auth, MEDIA).await).await;
     assert!(
-        editor["topics"]
+        admin["topics"]
             .as_array()
             .unwrap()
             .iter()
             .any(|topic| topic["name"] == "Rust & Tools")
     );
-    assert!(editor["topicNotice"].is_string());
+    assert!(admin["topicNotice"].is_string());
+    let settings = bytes(get(&app, "/admin", &auth, "text/html").await).await;
+    let settings = std::str::from_utf8(&settings).unwrap();
+    assert!(settings.contains("action=\"/api/editor/topics\""));
+    assert!(settings.contains("aria-label=\"Remove Rust &amp; Tools\""));
+    assert!(!settings.contains("aria-label=\"Remove Life\""));
+    let editor = bytes(get(&app, "/editor", &auth, "text/html").await).await;
+    let editor = std::str::from_utf8(&editor).unwrap();
+    assert!(editor.contains("href=\"/admin#topics\""));
+    assert!(editor.contains("<option value=\"Rust &amp; Tools\""));
+    assert!(!editor.contains("/api/editor/topics"));
     let remove_url = "/api/editor/topics/remove";
     let temporary = [("csrf", csrf), ("name", "Temporary")];
     assert_eq!(
@@ -313,7 +323,7 @@ async fn journal_reader_and_editor_workflows() {
     let removed = submit(&app, remove_url, &auth, &temporary).await;
     assert_eq!(
         removed.headers()[header::LOCATION],
-        "/editor?notice=topic-removed#topics"
+        "/admin?notice=topic-removed#topics"
     );
     let archive = props(get(&app, "/blog", "", MEDIA).await).await;
     assert!(
@@ -334,7 +344,7 @@ async fn journal_reader_and_editor_workflows() {
     let in_use = submit(&app, remove_url, &auth, &topic_form).await;
     assert_eq!(
         in_use.headers()[header::LOCATION],
-        "/editor?notice=topic-in-use#topics"
+        "/admin?notice=topic-in-use#topics"
     );
     let original = props(get(&app, "/blog/test-post", "", MEDIA).await).await;
     assert_eq!(

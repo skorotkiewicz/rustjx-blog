@@ -1,8 +1,8 @@
 import { Icon, Login, Logout, NoteDate, Pagination, type Archive, type Article } from "../components/common";
 
-type Props = { enabled: boolean; signedIn: boolean; csrf: string; topics: { name: string; notes: number }[]; archive: Archive | null; post: Article | null; notice: string | null; topicNotice: string | null; featuredSlug: string | null; defaultAuthor: string };
+type Props = { enabled: boolean; signedIn: boolean; csrf: string; topics: string[]; archive: Archive | null; post: Article | null; notice: string | null; featuredSlug: string | null; defaultAuthor: string };
 
-export default function Editor({ enabled, signedIn, csrf, topics, archive, post, notice, topicNotice, featuredSlug, defaultAuthor }: Props) {
+export default function Editor({ enabled, signedIn, csrf, topics, archive, post, notice, featuredSlug, defaultAuthor }: Props) {
   const isFeatured = post !== null && post.slug === featuredSlug;
   return <section className="reading editor-page">
     <header className="editor-header">
@@ -12,26 +12,7 @@ export default function Editor({ enabled, signedIn, csrf, topics, archive, post,
     {notice && <p className="notice" role="status">{notice}</p>}
     {!signedIn ? <Login enabled={enabled} csrf={csrf}/> : <>
       <a className="text-link editor-shortcut" href="/admin">Site settings <Icon name="arrow" size={17}/></a>
-      {post ? <a className="text-link back-link" href="/editor"><Icon name="back" size={17}/> All notes in editor</a> : <section id="topics" className="editor-topics" aria-labelledby="topics-title">
-        <h2 id="topics-title">Topics</h2>
-        <p className="quiet">Move any assigned notes to another topic before removing it.</p>
-        <ul className="topic-manager" aria-label="Topics">{topics.map(topic => <li key={topic.name}>
-          <span>{topic.name}</span>
-          <span className="quiet">{topic.notes} {topic.notes === 1 ? "note" : "notes"}</span>
-          {topic.notes === 0 && topics.length > 1 && <form action="/api/editor/topics/remove" method="post">
-            <input type="hidden" name="csrf" value={csrf}/>
-            <input type="hidden" name="name" value={topic.name}/>
-            <button type="submit" className="remove-topic" aria-label={`Remove ${topic.name}`}>Remove</button>
-          </form>}
-        </li>)}</ul>
-        {topicNotice && <p className="notice" role="status">{topicNotice}</p>}
-        <form action="/api/editor/topics" method="post" className="topic-form">
-          <input type="hidden" name="csrf" value={csrf}/>
-          <label htmlFor="topic-name" className="sr-only">New topic name</label>
-          <input id="topic-name" name="name" placeholder="New topic name" maxLength={40} required/>
-          <button type="submit" className="button button-outline">Add topic</button>
-        </form>
-      </section>}
+      {post && <a className="text-link back-link" href="/editor"><Icon name="back" size={17}/> All notes in editor</a>}
       {post && <section className="editor-feature" aria-labelledby="feature-settings">
         <div><h2 id="feature-settings">Homepage feature</h2><p className="quiet">{isFeatured ? "This note is featured on the homepage." : "Featuring this note replaces the current featured note, if there is one."}</p></div>
         <form action={`/api/editor/posts/${post.slug}/feature`} method="post">
@@ -47,7 +28,9 @@ export default function Editor({ enabled, signedIn, csrf, topics, archive, post,
         <label htmlFor="post-excerpt">Summary (optional)</label><textarea id="post-excerpt" name="excerpt" defaultValue={post?.excerpt} rows={2} maxLength={320}/>
         <div className="form-row">
           <div><label htmlFor="post-author">Author</label><input id="post-author" name="author" defaultValue={post?.author ?? defaultAuthor} placeholder="Your name" maxLength={60} required/></div>
-          <div><label htmlFor="post-topic">Topic</label><select id="post-topic" name="topic" defaultValue={post?.topic || topics[0]?.name}>{topics.map(topic => <option key={topic.name} value={topic.name}>{topic.name}</option>)}</select></div>
+          <div><label htmlFor="post-topic">Topic</label><select id="post-topic" name="topic" defaultValue={post?.topic || topics[0]}>{topics.map(topic => <option key={topic} value={topic}>{topic}</option>)}</select>
+            <a className="text-link" href="/admin#topics">Manage topics</a>
+          </div>
         </div>
         <label htmlFor="post-body">Body</label>
         <p className="field-help" id="body-help">Write in Markdown.</p>

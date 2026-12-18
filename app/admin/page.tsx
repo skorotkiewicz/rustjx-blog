@@ -3,6 +3,7 @@ import { Icon, Login, Logout, type Site } from "../components/common";
 type Props = {
   site: Site; enabled: boolean; signedIn: boolean; csrf: string;
   defaultAuthor: string | null; notice: string | null;
+  topics: { name: string; notes: number }[]; topicNotice: string | null;
 };
 
 function Field({ name, label, value, max, required, rows, hint }: {
@@ -29,7 +30,7 @@ function Permission({ name, label, enabled }: {
   </div>;
 }
 
-export default function Admin({ site, enabled, signedIn, csrf, defaultAuthor, notice }: Props) {
+export default function Admin({ site, enabled, signedIn, csrf, defaultAuthor, notice, topics, topicNotice }: Props) {
   const b = site.branding;
   return <section className={`editor-page ${signedIn ? "admin-page" : "reading"}`}>
     <header className="editor-header">
@@ -44,11 +45,11 @@ export default function Admin({ site, enabled, signedIn, csrf, defaultAuthor, no
           <a href="#appearance">Appearance</a>
           <a href="#pages">Homepage &amp; archive</a>
           <a href="#discussion">Discussion</a>
+          <a href="#topics">Topics</a>
         </nav>
         <nav aria-label="Manage content">
           <a href="/editor#write">Write a note <Icon name="external" size={14}/></a>
           <a href="/editor#published">Published notes <Icon name="external" size={14}/></a>
-          <a href="/editor#topics">Topics <Icon name="external" size={14}/></a>
         </nav>
       </aside>
       <form className="form-panel settings-form" method="post" action="/api/admin/settings">
@@ -104,6 +105,27 @@ export default function Admin({ site, enabled, signedIn, csrf, defaultAuthor, no
           <button className="button" type="submit">Save settings <Icon name="arrow" size={16}/></button>
         </div>
       </form>
+      <section id="topics" className="admin-topics" aria-labelledby="topics-title">
+        <h2 id="topics-title">Topics</h2>
+        <p className="quiet">Topic changes take effect immediately and reload this page. Save other edits first.</p>
+        <p className="quiet">Only unused topics can be removed. Keep at least one topic.</p>
+        <ul className="topic-manager" aria-label="Topics">{topics.map(topic => <li key={topic.name}>
+          <span>{topic.name}</span>
+          <span className="quiet">{topic.notes} {topic.notes === 1 ? "note" : "notes"}</span>
+          {topic.notes === 0 && topics.length > 1 && <form action="/api/editor/topics/remove" method="post">
+            <input type="hidden" name="csrf" value={csrf}/>
+            <input type="hidden" name="name" value={topic.name}/>
+            <button type="submit" className="remove-topic" aria-label={`Remove ${topic.name}`}>Remove</button>
+          </form>}
+        </li>)}</ul>
+        {topicNotice && <p className="notice" role="status">{topicNotice}</p>}
+        <form action="/api/editor/topics" method="post" className="topic-form">
+          <input type="hidden" name="csrf" value={csrf}/>
+          <label htmlFor="topic-name" className="sr-only">New topic name</label>
+          <input id="topic-name" name="name" placeholder="New topic name" maxLength={40} pattern=".*\S.*" required/>
+          <button type="submit" className="button button-outline">Add topic</button>
+        </form>
+      </section>
     </div>}
   </section>;
 }

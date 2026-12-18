@@ -420,7 +420,7 @@ pub async fn editor(
     let (topics, featured_slug, default_author) = if signed_in {
         blog.db(|db| {
             Ok((
-                posts::topic_usage(db)?,
+                posts::topics(db)?,
                 posts::featured_slug(db)?,
                 posts::default_author(db)?,
             ))
@@ -428,19 +428,6 @@ pub async fn editor(
         .await?
     } else {
         (Vec::new(), None, String::new())
-    };
-    let topic_notice = match query.notice.as_deref() {
-        Some("topic-added") => Some("Topic added. You can now select it when writing a note."),
-        Some("topic-exists") => Some("That topic already exists."),
-        Some("topic-removed") => Some("Topic removed."),
-        Some("topic-missing") => Some("That topic no longer exists."),
-        Some("topic-in-use") => {
-            Some("Move the notes in that topic to another topic before removing it.")
-        }
-        Some("topic-last") => {
-            Some("Keep at least one topic. Add another before removing this one.")
-        }
-        _ => None,
     };
     let notice = match query.notice.as_deref() {
         Some("login") => Some("That password didn’t match."),
@@ -454,7 +441,7 @@ pub async fn editor(
         .render(
             json!({
                 "enabled": enabled, "signedIn": signed_in, "post": selected, "archive": archive,
-                "csrf": csrf_token(&visitor), "topics": topics, "notice": notice, "topicNotice": topic_notice, "featuredSlug": featured_slug,
+                "csrf": csrf_token(&visitor), "topics": topics, "notice": notice, "featuredSlug": featured_slug,
                 "defaultAuthor": default_author, "site": site,
             }),
             Metadata {
@@ -483,14 +470,32 @@ pub async fn admin(
     let enabled = blog.0.password.is_some();
     let signed_in = blog.is_editor(&headers);
     let (visitor, fresh) = blog.visitor(&headers);
-    let (site, author) = blog
+    let (site, author, topics) = blog
         .db(move |db| {
             Ok((
                 Site::load(db)?,
                 signed_in.then(|| posts::default_author(db)).transpose()?,
+                if signed_in {
+                    posts::topic_usage(db)?
+                } else {
+                    Vec::new()
+                },
             ))
         })
         .await?;
+    let topic_notice = match query.notice.as_deref() {
+        Some("topic-added") => Some("Topic added. You can now select it when writing a note."),
+        Some("topic-exists") => Some("That topic already exists."),
+        Some("topic-removed") => Some("Topic removed."),
+        Some("topic-missing") => Some("That topic no longer exists."),
+        Some("topic-in-use") => {
+            Some("Move the notes in that topic to another topic before removing it.")
+        }
+        Some("topic-last") => {
+            Some("Keep at least one topic. Add another before removing this one.")
+        }
+        _ => None,
+    };
     let notice = match (signed_in, query.notice.as_deref()) {
         (true, Some("saved")) => Some("Settings saved. Your changes are live."),
         (false, Some("login")) => Some("That password didn’t match."),
@@ -500,7 +505,7 @@ pub async fn admin(
         .cache_control(NO_STORE)
         .render(
             json!({"site": site, "defaultAuthor": author, "enabled": enabled, "signedIn": signed_in,
-               "notice": notice, "csrf": csrf_token(&visitor)}),
+               "notice": notice, "csrf": csrf_token(&visitor), "topics": topics, "topicNotice": topic_notice}),
             Metadata {
                 robots: Some("noindex".into()),
                 ..Metadata::title(format!("Admin — {}", site.branding.name))
@@ -769,7 +774,7 @@ async fn save(
         .db(move |db| {
             let Some(topic) = posts::topic_name(db, form.topic.trim())? else {
                 return Ok(Err(Error::bad(
-                    "Select an existing topic or add one in the editor first.",
+                    "Select an existing topic or add one in Admin → Topics first.",
                 )));
             };
             form.topic = topic;
@@ -800,9 +805,9 @@ async fn add_topic(
         .db(move |db| posts::add_topic(db, form.name.trim()))
         .await?;
     Ok(redirect(if created {
-        "/editor?notice=topic-added#topics"
+        "/admin?notice=topic-added#topics"
     } else {
-        "/editor?notice=topic-exists#topics"
+        "/admin?notice=topic-exists#topics"
     }))
 }
 
@@ -821,7 +826,7 @@ async fn remove_topic(
         posts::TopicRemoval::InUse => "topic-in-use",
         posts::TopicRemoval::Last => "topic-last",
     };
-    Ok(redirect(&format!("/editor?notice={notice}#topics")))
+    Ok(redirect(&format!("/admin?notice={notice}#topics")))
 }
 
 #[derive(Deserialize)]

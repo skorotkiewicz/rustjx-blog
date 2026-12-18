@@ -53,6 +53,8 @@ h3 { font-size: 1.05rem; }
 .wordmark-icon { color: var(--link); }
 .site-nav, .footer-inner nav { display: flex; align-items: center; gap: 16px; font-size: .88rem; }
 .site-nav a, .footer-inner nav a { white-space: nowrap; }
+.nav-search { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 4px; }
+.nav-search:hover { background: var(--panel); }
 .footer-inner { border-top: 1px solid var(--line); padding-block: 19px 24px; color: var(--muted); }
 .footer-inner p { margin-top: 4px; font-size: .8rem; }
 .footer-inner .wordmark { font-size: .8rem; }

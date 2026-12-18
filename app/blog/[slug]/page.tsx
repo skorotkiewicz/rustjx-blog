@@ -1,8 +1,8 @@
 import { Icon, NoteDate, NoteMeta, Pagination, type Article, type Comment } from "../../components/common";
 
 type Props = {
-  discussion: { article: Article; comments: Comment[]; page: number; pages: number };
-  csrf: string; canEdit: boolean; notice: string | null;
+  discussion: { article: Omit<Article, "body">; comments: Comment[]; page: number; pages: number };
+  bodyHtml: string; csrf: string; canEdit: boolean; notice: string | null;
 };
 
 function Vote({ slug, csrf, vote, score, comment, page }: { slug: string; csrf: string; vote: number; score: number; comment?: number; page: number }) {
@@ -16,16 +16,7 @@ function Vote({ slug, csrf, vote, score, comment, page }: { slug: string; csrf: 
   </form>;
 }
 
-function ArticleBody({ body }: { body: string }) {
-  return <div className="article-prose">{body.split(/\r?\n\s*\r?\n/).map((block, index) => {
-    const text = block.trim();
-    if (!text) return null;
-    if (text.startsWith("## ") && !text.includes("\n")) return <h2 key={index}>{text.slice(3)}</h2>;
-    return <p key={index}>{text}</p>;
-  })}</div>;
-}
-
-export default function Post({ discussion, csrf, canEdit, notice }: Props) {
+export default function Post({ discussion, bodyHtml, csrf, canEdit, notice }: Props) {
   const { article, comments, page, pages } = discussion;
   const slug = article.slug;
   return <div className="article-page">
@@ -40,7 +31,7 @@ export default function Post({ discussion, csrf, canEdit, notice }: Props) {
         {canEdit && <a className="text-link editor-shortcut" href={`/editor?post=${slug}`}>Edit this note <Icon name="external" size={16}/></a>}
       </header>
       <div className="reading">
-        <ArticleBody body={article.body}/>
+        <div className="article-prose" dangerouslySetInnerHTML={{ __html: bodyHtml }}/>
         <div className="article-actions" id="post-vote">
           <div><strong>Vote on this note</strong><p>Click your vote again to remove it.</p></div>
           <Vote slug={slug} csrf={csrf} vote={article.vote} score={article.score} page={page}/>

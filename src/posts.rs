@@ -31,6 +31,7 @@ pub struct Card {
 pub struct Article {
     #[serde(flatten)]
     pub card: Card,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub body: String,
     pub vote: i64,
 }

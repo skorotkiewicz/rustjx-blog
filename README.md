@@ -21,7 +21,7 @@ printf '%s\n' "$BLOG_EDITOR_PASSWORD"
 cargo rustjx dev
 ```
 
-Sign in at `/editor` to publish, edit, or delete notes. Use **Topics → Add topic** to create a topic without changing code; it will appear in the post editor and archive filters. Use **Remove** next to an unused topic to delete it. If a topic has notes, edit those notes and move them to another topic first. Keep at least one topic. To remove a comment, sign in and open its article. Editor sessions expire after eight hours or when the server restarts. Posts use plain text with blank lines between paragraphs and optional `## Heading` lines; HTML is rendered as text, not markup.
+Sign in at `/editor` to publish, edit, or delete notes. Use **Topics → Add topic** to create a topic without changing code; it will appear in the post editor and archive filters. Use **Remove** next to an unused topic to delete it. If a topic has notes, edit those notes and move them to another topic first. Keep at least one topic. To remove a comment, sign in and open its article. Editor sessions expire after eight hours or when the server restarts. Posts support Markdown (including tables, task lists, and footnotes). Specify a language on a fenced code block (for example, `rust`) for syntax highlighting. Raw HTML is displayed as text, and unsafe URLs are removed. Comments remain plain text.
 
 ## Configuration
 
@@ -43,4 +43,18 @@ cargo rustjx build    # Bundle React/CSS and compile the release binary
 cargo test --locked   # Run the blog integration tests (assets must be built first)
 ```
 
-The release executable is `target/release/rustjx-demo`. Page components and their sibling Rust loaders live under `app/`. The database schema, queries, and mutation handlers are under `src/`. Static HTML generation is disabled so that posts and discussions always reflect persisted changes.
+The release executable is `target/release/rustjx-demo`. Page components and their sibling Rust loaders live under `app/`. New databases use `src/schema.sql`; the migration under `src/migrations/` upgrades older databases automatically without losing notes, comments, or votes. Static HTML generation is disabled so that posts and discussions always reflect persisted changes.
+
+### Markdown example
+
+````markdown
+## A tiny Rust example
+
+This is **Markdown** with a highlighted code block:
+
+```rust
+fn main() {
+    println!("Hello, Margin Notes!");
+}
+```
+````

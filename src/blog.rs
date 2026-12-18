@@ -317,7 +317,7 @@ pub async fn article(
     let can_edit = blog.is_editor(&headers);
     let csrf = csrf_token(&visitor);
     let fresh_cookie = fresh.then(|| visitor.clone());
-    let Some(discussion) = blog
+    let Some(mut discussion) = blog
         .db(move |db| posts::discussion(db, &slug, &visitor, query.comments))
         .await?
     else {
@@ -336,7 +336,11 @@ pub async fn article(
         Some("removed") => Some("Comment removed."),
         _ => None,
     };
-    let mut response = page.cache_control(NO_STORE).render(json!({ "discussion": discussion, "csrf": csrf, "canEdit": can_edit, "notice": notice }), metadata).await;
+    let source = std::mem::take(&mut discussion.article.body);
+    let body_html = tokio::task::spawn_blocking(move || crate::markdown::render(&source))
+        .await
+        .map_err(Error::internal)?;
+    let mut response = page.cache_control(NO_STORE).render(json!({ "discussion": discussion, "bodyHtml": body_html, "csrf": csrf, "canEdit": can_edit, "notice": notice }), metadata).await;
     if let Some(fresh_cookie) = fresh_cookie {
         // The visitor ID is deliberately not included in the serialized page props.
         blog.set_cookie(&mut response, false, &fresh_cookie, YEAR);

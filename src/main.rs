@@ -1,4 +1,5 @@
 mod blog;
+mod markdown;
 mod posts;
 mod seed;
 

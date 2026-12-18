@@ -188,10 +188,11 @@ async fn journal_reader_and_editor_workflows() {
     assert_eq!(all["discussion"]["comments"][0]["vote"], 0);
     assert_eq!(all["discussion"]["comments"][0]["score"], 1);
 
+    let source = "## Preview\n\nA **bold** word.\n\n```rust\nlet answer = 42;\n```";
     let form = [
         ("title", "Test post!"),
         ("excerpt", "A test summary."),
-        ("body", "First paragraph."),
+        ("body", source),
         ("author", "The editor"),
         ("topic", "Rust & Tools"),
         ("csrf", csrf),
@@ -328,6 +329,15 @@ async fn journal_reader_and_editor_workflows() {
     let article = props(get(&app, "/blog/test-post", &auth, MEDIA).await).await;
     assert_eq!(article["discussion"]["article"]["title"], "Edited post");
     assert_eq!(article["canEdit"], true);
+    assert!(article["discussion"]["article"].get("body").is_none());
+    let rendered = article["bodyHtml"].as_str().unwrap();
+    assert!(rendered.contains("<h2>Preview</h2>"));
+    assert!(rendered.contains("<strong>bold</strong>") && rendered.contains("hl-keyword"));
+    let public = bytes(get(&app, "/blog/test-post", "", "text/html").await).await;
+    let public = std::str::from_utf8(&public).unwrap();
+    assert!(public.contains("<strong>bold</strong>") && public.contains("<pre><code>"));
+    let editor = props(get(&app, "/editor?post=test-post", &auth, MEDIA).await).await;
+    assert_eq!(editor["post"]["body"], source);
     let filtered = props(get(&app, "/blog?topic=rust%20%26%20tools", "", MEDIA).await).await;
     assert_eq!(filtered["archive"]["count"], 2);
     assert_eq!(filtered["archive"]["topic"], "Rust & Tools");

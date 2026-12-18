@@ -170,6 +170,8 @@ async fn journal_reader_and_editor_workflows() {
     assert!(!html.contains("<figure") && !html.contains("<img"));
     assert!(!html.contains("<script>alert(1)</script>"));
     assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert!(html.contains(&format!("href=\"{FEATURE}?focus={id}#permalink-{id}\"")));
+    assert!(html.contains(&format!("id=\"permalink-{id}\"")));
     for value in ["1", "1", "-1", "0", "1"] {
         let resp = submit(&app, &vote, &viewer, &[("csrf", csrf), ("value", value)]).await;
         assert_eq!(resp.status(), StatusCode::SEE_OTHER);
@@ -193,6 +195,10 @@ async fn journal_reader_and_editor_workflows() {
     )
     .await;
     assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        resp.headers()[header::LOCATION],
+        format!("{FEATURE}?comments=1&focus={id}#comment-{id}")
+    );
     let resp = submit(
         &app,
         &format!("/api{OTHER}/vote"),

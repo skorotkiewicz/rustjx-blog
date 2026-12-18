@@ -14,7 +14,7 @@ export type Archive = {
   page: number; pages: number; count: number;
 };
 
-type IconName = "arrow" | "back" | "search" | "up" | "down" | "comment" | "external";
+type IconName = "arrow" | "back" | "search" | "up" | "down" | "comment" | "external" | "edit" | "person" | "reply";
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, ReactNode> = {
     arrow: <path d="M3.5 12h16.3m-6-6 6 6-6 6"/>,
@@ -23,6 +23,9 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
     up: <path d="M12 19V5m-6 6 6-6 6 6"/>,
     down: <path d="M12 5v14m-6-6 6 6 6-6"/>,
     comment: <path d="M5.5 4.7h13a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H11l-5 3.3v-3.3h-.5a2 2 0 0 1-2-2V6.7a2 2 0 0 1 2-2Z"/>,
+    edit: <path d="m15 5 4 4M4 20l5-1L21 7a2.83 2.83 0 0 0-4-4L5 15Z"/>,
+    reply: <path d="M10 5 4 11l6 6M4 11h10a6 6 0 0 1 6 6v2"/>,
+    person: <><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 5 0 0 1 14 0v1"/></>,
     external: <path d="M6 18 18 6M8 6h10v10"/>,
   };
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;

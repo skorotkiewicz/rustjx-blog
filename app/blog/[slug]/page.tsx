@@ -20,14 +20,18 @@ function Vote({ slug, csrf, vote, score, comment, page }: { slug: string; csrf: 
 function CommentForm({ slug, csrf, parent, prompt }: { slug: string; csrf: string; parent?: number; prompt?: string }) {
   const isReply = parent !== undefined;
   const key = isReply ? `reply-${parent}` : "comment";
-  return <form className={`form-panel ${isReply ? "reply-form" : "comment-form"}`} action={`/api/blog/${slug}/comments`} method="post">
+  return <form className="composer" action={`/api/blog/${slug}/comments`} method="post">
     <input type="hidden" name="csrf" value={csrf}/>
-    {isReply ? <input type="hidden" name="parent" value={parent}/> : <h3>Leave a comment</h3>}
-    <label htmlFor={`${key}-author`}>Your name</label>
-    <input id={`${key}-author`} name="author" autoComplete="name" placeholder="Name" required maxLength={60}/>
-    <label htmlFor={`${key}-body`}>{isReply ? "Reply" : "Comment"}</label>
-    <textarea id={`${key}-body`} name="body" placeholder={isReply ? "Write your reply…" : prompt} rows={isReply ? 3 : 4} maxLength={1200} required/>
-    <button className="button" type="submit">{isReply ? "Post reply" : "Post comment"} <Icon name="arrow" size={17}/></button>
+    {isReply && <input type="hidden" name="parent" value={parent}/>}
+    <label className="sr-only" htmlFor={`${key}-body`}>{isReply ? "Reply" : "Comment"}</label>
+    <textarea id={`${key}-body`} name="body" placeholder={isReply ? "Write your reply…" : prompt || "Write a comment…"} rows={isReply ? 2 : 3} maxLength={1200} required/>
+    <div className="composer-actions">
+      <label className="composer-author">
+        <Icon name="person" size={17}/><span className="sr-only">Your name</span>
+        <input id={`${key}-author`} name="author" autoComplete="name" placeholder="Your name" required maxLength={60}/>
+      </label>
+      <button className="button" type="submit">{isReply ? "Post reply" : "Post comment"}</button>
+    </div>
   </form>;
 }
 
@@ -36,16 +40,21 @@ type ThreadProps = { votes: boolean; slug: string; csrf: string; canEdit: boolea
 function CommentThread({ comment, ...context }: ThreadProps) {
   const { slug, csrf, canEdit, page } = context;
   return <li className="comment" id={`comment-${comment.id}`}>
-    <div className="comment-content">
+    <div className="comment-content" id={`permalink-${comment.id}`}>
       {comment.deleted ? <p className="quiet removed-comment">Comment removed.</p> : <>
         <div className="comment-avatar" aria-hidden="true">{Array.from(comment.author)[0]?.toLocaleUpperCase("en")}</div>
         <div className="comment-copy">
-          <header><strong>{comment.author}</strong><NoteDate value={comment.created_at}/></header>
+          <header>
+            <strong>{comment.author}</strong>
+            <a className="comment-date" href={`/blog/${slug}?focus=${comment.id}#permalink-${comment.id}`} title="Link to this comment">
+              <NoteDate value={comment.created_at}/>
+            </a>
+          </header>
           <p>{comment.body}</p>
           <div className="comment-actions">
             {context.votes && <Vote slug={slug} csrf={csrf} vote={comment.vote} score={comment.score} comment={comment.id} page={page}/>}
             {comment.can_reply && <details className="comment-reply">
-              <summary aria-label={`Reply to ${comment.author}`}>Reply</summary>
+              <summary aria-label={`Reply to ${comment.author}`}><Icon name="reply" size={15}/> Reply</summary>
               <CommentForm slug={slug} csrf={csrf} parent={comment.id}/>
             </details>}
             {canEdit && <details className="moderate"><summary>Remove comment</summary><form action={`/api/editor/posts/${slug}/comments/${comment.id}/delete`} method="post"><input type="hidden" name="csrf" value={csrf}/><input type="hidden" name="page" value={page}/><button type="submit" className="danger-button">Confirm removal</button></form></details>}
@@ -63,30 +72,32 @@ export default function Post({ site, discussion, bodyHtml, csrf, canEdit, notice
   const { article, comments, page, pages } = discussion;
   const slug = article.slug;
   const discussionNotice = notice === "Your comment is live." || notice === "Your reply is live." || notice === "Comment removed.";
-  return <div className="article-page">
+  return <div className="reading article-page">
     <article>
-      <header className="reading article-header">
-        <a className="text-link back-link" href="/blog" data-rustjx-link><Icon name="back" size={17}/> All notes</a>
+      <header className="article-header">
+        <nav className="article-nav" aria-label="Note navigation">
+          <a href="/blog" data-rustjx-link><Icon name="back" size={16}/> All notes</a>
+          <span aria-hidden="true">/</span>
+          <a className="article-topic" href={`/blog?topic=${encodeURIComponent(article.topic)}#notes`}>{article.topic}</a>
+          {canEdit && <a className="article-edit" href={`/editor?post=${slug}`} aria-label="Edit this note"><Icon name="edit" size={15}/> Edit</a>}
+        </nav>
         {notice && !discussionNotice && <p className="notice" role="status">{notice}</p>}
-        <p className="eyebrow"><span/> {article.topic}</p>
         <h1>{article.title}</h1>
         {article.excerpt && <p className="article-deck">{article.excerpt}</p>}
-        <NoteMeta note={article} author/>
-        {canEdit && <a className="text-link editor-shortcut" href={`/editor?post=${slug}`}>Edit this note <Icon name="external" size={16}/></a>}
+        <div className="article-byline" id="post-vote">
+          <NoteMeta note={article} author/>
+          {site.post_votes && <Vote slug={slug} csrf={csrf} vote={article.vote} score={article.score} page={page}/>}
+        </div>
       </header>
-      <div className="reading">
-        <div className="article-prose" dangerouslySetInnerHTML={{ __html: bodyHtml }}/>
-        {site.post_votes && <div className="article-actions" id="post-vote">
-          <div><strong>Vote on this note</strong><p>Click your vote again to remove it.</p></div>
-          <Vote slug={slug} csrf={csrf} vote={article.vote} score={article.score} page={page}/>
-        </div>}
-      </div>
+      <div className="article-prose" dangerouslySetInnerHTML={{ __html: bodyHtml }}/>
     </article>
-    <section className="reading discussion" id="discussion" aria-labelledby="discussion-heading">
-      <div className="section-title"><div>{site.branding.discussion_label && <p className="eyebrow"><span/> {site.branding.discussion_label}</p>}<h2 id="discussion-heading">Discussion</h2></div><span className="result-count"><Icon name="comment" size={16}/> {article.comment_count} {article.comment_count === 1 ? "comment" : "comments"}</span></div>
+    <section className="discussion" id="discussion" aria-labelledby="discussion-heading">
+      <header className="discussion-header">
+        <h2 id="discussion-heading">{site.branding.discussion_label || "Discussion"}</h2>
+        <span className="result-count">{article.comment_count} {article.comment_count === 1 ? "comment" : "comments"}</span>
+      </header>
       {discussionNotice && <p className="notice" role="status">{notice}</p>}
       {site.comments_open ? <CommentForm slug={slug} csrf={csrf} prompt={site.branding.comment_prompt}/> : <p className="notice">Comments are closed.</p>}
-      {site.comments_open && comments.length === 0 && <p className="quiet">No comments yet. Be the first to leave one.</p>}
       {comments.length > 0 && <ol className="comment-list" aria-label="Comments">
         {comments.map(comment => <CommentThread key={comment.id} comment={comment} votes={site.comment_votes} slug={slug} csrf={csrf} canEdit={canEdit} page={page}/>)}
       </ol>}

@@ -51,7 +51,7 @@ export default function Journal({ archive, home, topics }: ArchiveProps) {
         <nav className="topic-list" aria-label="Filter by topic">
           {["", ...topics].map(t => <a key={t} href={link({ topic: t })} aria-current={t === topic ? "true" : undefined}>{t ? `#${t}` : "All notes"}</a>)}
         </nav>
-        {!home && <form className="archive-search-form" action="/blog#notes" method="get" role="search">
+        {!home && <form className="archive-search-form" action="/blog#notes" method="get" role="search" aria-label="Archive search">
           {topic && <input type="hidden" name="topic" value={topic}/>}
           {sort === "top" && <input type="hidden" name="sort" value={sort}/>}
           <label htmlFor="archive-search-input" className="sr-only">Search notes</label>

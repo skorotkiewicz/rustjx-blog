@@ -149,7 +149,11 @@ h3 { font-size: 1.05rem; }
 .topic-form input:not([type="hidden"]) { width: min(100%, 16rem); }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .form-panel .field-help { margin-bottom: 5px; font-size: .8rem; }
+.editor-feature { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; margin-block: 8px 12px; }
+.editor-feature > div { flex: 1 1 18rem; }
+.editor-feature h2 { margin-bottom: 4px; }
 .published-list { margin-top: 25px; }
+.published-help { margin-bottom: 8px; }
 .published-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-block: 7px; }
 .published-list li div { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .published-list li time { color: var(--muted); font-size: .78rem; }

@@ -89,6 +89,7 @@ impl Blog {
         if with_seed {
             seed::once(&mut db).map_err(io::Error::other)?;
         }
+        posts::initialize_feature(&db).map_err(io::Error::other)?;
         Ok(db)
     }
 
@@ -266,6 +267,10 @@ pub fn mount(app: App) -> App {
         post(edit).layer(DefaultBodyLimit::max(300 * 1024)),
     )
     .api(
+        "/api/editor/posts/{slug}/feature",
+        post(set_featured).layer(DefaultBodyLimit::max(1024)),
+    )
+    .api(
         "/api/editor/posts/{slug}/delete",
         post(delete_post).layer(DefaultBodyLimit::max(1024)),
     )
@@ -388,10 +393,11 @@ pub async fn editor(
     } else {
         None
     };
-    let topics = if signed_in {
-        blog.db(posts::topic_usage).await?
+    let (topics, featured_slug) = if signed_in {
+        blog.db(|db| Ok((posts::topic_usage(db)?, posts::featured_slug(db)?)))
+            .await?
     } else {
-        Vec::new()
+        (Vec::new(), None)
     };
     let topic_notice = match query.notice.as_deref() {
         Some("topic-added") => Some("Topic added. You can now select it when writing a note."),
@@ -409,6 +415,8 @@ pub async fn editor(
     let notice = match query.notice.as_deref() {
         Some("login") => Some("That password didn’t match."),
         Some("deleted") => Some("Note deleted."),
+        Some("featured") => Some("This note is now featured on the homepage."),
+        Some("unfeatured") => Some("This note is no longer featured."),
         _ => None,
     };
     let mut response = page
@@ -416,7 +424,7 @@ pub async fn editor(
         .render(
             json!({
                 "enabled": enabled, "signedIn": signed_in, "post": selected, "archive": archive,
-                "csrf": csrf_token(&visitor), "topics": topics, "notice": notice, "topicNotice": topic_notice,
+                "csrf": csrf_token(&visitor), "topics": topics, "notice": notice, "topicNotice": topic_notice, "featuredSlug": featured_slug,
             }),
             Metadata {
                 robots: Some("noindex".into()),
@@ -679,6 +687,34 @@ async fn remove_topic(
         posts::TopicRemoval::Last => "topic-last",
     };
     Ok(redirect(&format!("/editor?notice={notice}#topics")))
+}
+
+#[derive(Deserialize)]
+struct FeatureForm {
+    csrf: String,
+    featured: bool,
+}
+
+async fn set_featured(
+    Extension(blog): Extension<Blog>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    Form(form): Form<FeatureForm>,
+) -> Result<Response> {
+    blog.require_editor(&headers, &form.csrf)?;
+    let key = slug.clone();
+    if !blog
+        .db(move |db| posts::set_featured(db, &key, form.featured))
+        .await?
+    {
+        return Err(Error::missing());
+    }
+    let notice = if form.featured {
+        "featured"
+    } else {
+        "unfeatured"
+    };
+    Ok(redirect(&format!("/editor?post={slug}&notice={notice}")))
 }
 
 async fn delete_post(

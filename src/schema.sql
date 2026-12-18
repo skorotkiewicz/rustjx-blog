@@ -12,6 +12,10 @@ CREATE TABLE IF NOT EXISTS posts (
     published_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS posts_by_date ON posts(published_at DESC, id DESC);
+CREATE TABLE IF NOT EXISTS homepage_feature (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    post_id INTEGER REFERENCES posts(id) ON DELETE SET NULL
+);
 CREATE TABLE IF NOT EXISTS comments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,

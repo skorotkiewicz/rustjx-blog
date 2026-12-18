@@ -84,6 +84,11 @@ async fn journal_reader_and_editor_workflows() {
     assert!(home.contains("The quiet work of paying attention"));
     assert!(home.contains("class=\"note-list\""));
     assert!(!home.contains("<figure") && !home.contains("<img"));
+    let home_data = props(get(&app, "/", "", MEDIA).await).await;
+    assert_eq!(
+        home_data["archive"]["feature"]["slug"],
+        FEATURE.trim_start_matches("/blog/")
+    );
     assert_eq!(
         get(&app, "/blog/not-a-post", "", "text/html")
             .await
@@ -338,6 +343,62 @@ async fn journal_reader_and_editor_workflows() {
     assert!(public.contains("<strong>bold</strong>") && public.contains("<pre><code>"));
     let editor = props(get(&app, "/editor?post=test-post", &auth, MEDIA).await).await;
     assert_eq!(editor["post"]["body"], source);
+    let feature = "/api/editor/posts/test-post/feature";
+    let feature_second = "/api/editor/posts/test-post-2/feature";
+    let pin = [("csrf", csrf), ("featured", "true")];
+    let unpin = [("csrf", csrf), ("featured", "false")];
+    assert_eq!(
+        submit(&app, feature, &viewer, &pin).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        submit(
+            &app,
+            feature,
+            &auth,
+            &[("csrf", csrf2), ("featured", "true")]
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    let update = submit(&app, feature, &auth, &pin).await;
+    assert_eq!(update.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        update.headers()[header::LOCATION],
+        "/editor?post=test-post&notice=featured"
+    );
+    let editor = props(get(&app, "/editor?post=test-post", &auth, MEDIA).await).await;
+    assert_eq!(editor["featuredSlug"], "test-post");
+    let home = props(get(&app, "/", "", MEDIA).await).await;
+    assert_eq!(home["archive"]["feature"]["slug"], "test-post");
+    assert!(
+        !home["archive"]["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|note| note["slug"] == "test-post")
+    );
+    assert_eq!(
+        submit(&app, feature_second, &auth, &pin).await.status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        submit(&app, feature, &auth, &unpin).await.status(),
+        StatusCode::SEE_OTHER
+    );
+    let home = props(get(&app, "/", "", MEDIA).await).await;
+    assert_eq!(home["archive"]["feature"]["slug"], "test-post-2");
+    assert_eq!(
+        submit(&app, feature_second, &auth, &unpin).await.status(),
+        StatusCode::SEE_OTHER
+    );
+    let home = props(get(&app, "/", "", MEDIA).await).await;
+    assert!(home["archive"]["feature"].is_null());
+    assert_eq!(
+        submit(&app, feature, &auth, &pin).await.status(),
+        StatusCode::SEE_OTHER
+    );
     let filtered = props(get(&app, "/blog?topic=rust%20%26%20tools", "", MEDIA).await).await;
     assert_eq!(filtered["archive"]["count"], 2);
     assert_eq!(filtered["archive"]["topic"], "Rust & Tools");
@@ -399,6 +460,7 @@ async fn journal_reader_and_editor_workflows() {
             .iter()
             .any(|name| name == "Rust & Tools")
     );
+    assert_eq!(crate::posts::featured_slug(&db).unwrap(), None);
     let remaining = crate::posts::archive(&db, Default::default(), false).unwrap();
     assert_eq!(remaining.count, 8);
     let discussion = crate::posts::discussion(

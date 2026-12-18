@@ -207,6 +207,38 @@ pub fn remove_topic(db: &Connection, name: &str) -> rusqlite::Result<TopicRemova
     })
 }
 
+/// Preserve the original featured sample on first startup only.
+pub fn initialize_feature(db: &Connection) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO homepage_feature(id,post_id)
+        VALUES (1,(SELECT id FROM posts WHERE slug='the-quiet-work-of-paying-attention'))
+        ON CONFLICT(id) DO NOTHING",
+        [],
+    )?;
+    Ok(())
+}
+
+pub fn featured_slug(db: &Connection) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT p.slug FROM homepage_feature f JOIN posts p ON p.id=f.post_id WHERE f.id=1",
+        [],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+pub fn set_featured(db: &Connection, slug: &str, featured: bool) -> rusqlite::Result<bool> {
+    // Unfeaturing an old selection should not clear a more recent selection.
+    Ok(db.execute(
+        "UPDATE homepage_feature
+        SET post_id=CASE WHEN ?2 THEN (SELECT id FROM posts WHERE slug=?1)
+                         WHEN post_id=(SELECT id FROM posts WHERE slug=?1) THEN NULL
+                         ELSE post_id END
+        WHERE id=1 AND EXISTS(SELECT 1 FROM posts WHERE slug=?1)",
+        params![slug, featured],
+    )? == 1)
+}
+
 pub fn archive(db: &Connection, query: ArchiveQuery, home: bool) -> rusqlite::Result<Archive> {
     let topic = topic_name(db, query.topic.trim())?.unwrap_or_default();
     let q: String = query.q.trim().chars().take(100).collect();
@@ -214,7 +246,7 @@ pub fn archive(db: &Connection, query: ArchiveQuery, home: bool) -> rusqlite::Re
     let feature = if home && topic.is_empty() && q.is_empty() && sort == "latest" {
         db.query_row(
             &format!(
-                "SELECT {CARD_COLUMNS} FROM posts p WHERE slug='the-quiet-work-of-paying-attention'"
+                "SELECT {CARD_COLUMNS} FROM posts p WHERE p.id=(SELECT post_id FROM homepage_feature WHERE id=1)"
             ),
             [],
             card,

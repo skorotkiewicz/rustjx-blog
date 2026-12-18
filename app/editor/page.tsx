@@ -1,8 +1,9 @@
 import { Icon, NoteDate, Pagination, type Archive, type Article } from "../components/common";
 
-type Props = { enabled: boolean; signedIn: boolean; csrf: string; topics: { name: string; notes: number }[]; archive: Archive | null; post: Article | null; notice: string | null; topicNotice: string | null };
+type Props = { enabled: boolean; signedIn: boolean; csrf: string; topics: { name: string; notes: number }[]; archive: Archive | null; post: Article | null; notice: string | null; topicNotice: string | null; featuredSlug: string | null };
 
-export default function Editor({ enabled, signedIn, csrf, topics, archive, post, notice, topicNotice }: Props) {
+export default function Editor({ enabled, signedIn, csrf, topics, archive, post, notice, topicNotice, featuredSlug }: Props) {
+  const isFeatured = post !== null && post.slug === featuredSlug;
   return <section className="reading editor-page">
     <header className="editor-header">
       <div><p className="eyebrow"><span/> Journal workspace</p><h1>{post ? "Edit note" : "Editor"}</h1></div>
@@ -36,6 +37,14 @@ export default function Editor({ enabled, signedIn, csrf, topics, archive, post,
           <button type="submit" className="button button-outline">Add topic</button>
         </form>
       </section>}
+      {post && <section className="editor-feature" aria-labelledby="feature-settings">
+        <div><h2 id="feature-settings">Homepage feature</h2><p className="quiet">{isFeatured ? "This note is featured on the homepage." : "Featuring this note replaces the current featured note, if there is one."}</p></div>
+        <form action={`/api/editor/posts/${post.slug}/feature`} method="post">
+          <input type="hidden" name="csrf" value={csrf}/>
+          <input type="hidden" name="featured" value={String(!isFeatured)}/>
+          <button type="submit" className="button button-outline">{isFeatured ? "Remove feature" : "Feature on homepage"}</button>
+        </form>
+      </section>}
       <form className="form-panel edit-form" action={post ? `/api/editor/posts/${post.slug}/edit` : "/api/editor/publish"} method="post">
         <input type="hidden" name="csrf" value={csrf}/>
         <h2>{post ? "Note details" : "Write a note"}</h2>
@@ -51,8 +60,9 @@ export default function Editor({ enabled, signedIn, csrf, topics, archive, post,
       </form>
       {archive && <section className="published-list" aria-labelledby="published">
         <h2 id="published">Published notes</h2>
+        <p className="quiet published-help">Open a note in the editor to feature it on the homepage.</p>
         {archive.notes.length === 0 ? <p className="quiet">Nothing published yet.</p> : <ul>{archive.notes.map(note => <li key={note.slug}>
-          <div><a href={`/blog/${note.slug}`} data-rustjx-link>{note.title}</a><NoteDate value={note.published_at}/></div><a className="text-link" href={`/editor?post=${note.slug}`} aria-label={`Edit ${note.title}`}>Edit <Icon name="arrow" size={17}/></a>
+          <div><a href={`/blog/${note.slug}`} data-rustjx-link>{note.title}</a><span className="quiet"><NoteDate value={note.published_at}/>{note.slug === featuredSlug && " · Featured"}</span></div><a className="text-link" href={`/editor?post=${note.slug}`} aria-label={`Edit ${note.title}`}>Edit <Icon name="arrow" size={17}/></a>
         </li>)}</ul>}
         <Pagination page={archive.page} pages={archive.pages} href={p => `/editor?page=${p}#published`}/>
       </section>}

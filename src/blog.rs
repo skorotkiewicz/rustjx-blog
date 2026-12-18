@@ -331,7 +331,8 @@ pub async fn article(
     };
     let metadata = Metadata {
         title: Some(format!("{} — Margin Notes", discussion.article.card.title)),
-        description: Some(discussion.article.card.excerpt.clone()),
+        description: (!discussion.article.card.excerpt.is_empty())
+            .then(|| discussion.article.card.excerpt.clone()),
         canonical: Some(format!("/blog/{}", discussion.article.card.slug)),
         ..Default::default()
     };
@@ -644,12 +645,17 @@ async fn save(
 ) -> Result<Response> {
     blog.require_editor(&headers, &form.csrf)?;
     if !valid_text(&form.title, 120)
-        || !valid_text(&form.excerpt, 320)
         || !valid_text(&form.body, 20000)
         || !valid_text(&form.author, 60)
     {
         return Err(Error::bad(
-            "Check the title, summary, body, and author before saving.",
+            "Check the title, body, and author before saving.",
+        ));
+    }
+    let summary = form.excerpt.trim();
+    if !summary.is_empty() && !valid_text(summary, 320) {
+        return Err(Error::bad(
+            "Keep the optional summary to 320 characters or fewer.",
         ));
     }
     let notice = if existing.is_some() {

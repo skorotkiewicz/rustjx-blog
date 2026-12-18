@@ -11,6 +11,7 @@ const MAX_REPLY_DEPTH: i64 = 5;
 pub struct PostForm {
     pub csrf: String,
     pub title: String,
+    #[serde(default)]
     pub excerpt: String,
     pub body: String,
     pub author: String,

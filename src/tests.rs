@@ -336,15 +336,44 @@ async fn journal_reader_and_editor_workflows() {
         in_use.headers()[header::LOCATION],
         "/editor?notice=topic-in-use#topics"
     );
-    let mut second = form;
-    second[3].1 = "  Alex Writer  ";
+    let original = props(get(&app, "/blog/test-post", "", MEDIA).await).await;
+    assert_eq!(
+        original["discussion"]["article"]["excerpt"],
+        "A test summary."
+    );
+    let long_summary = "a".repeat(321);
+    let mut invalid = form;
+    invalid[1].1 = &long_summary;
+    assert_eq!(
+        submit(&app, "/api/editor/publish", &auth, &invalid)
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let second: Vec<_> = form
+        .into_iter()
+        .filter(|(name, _)| *name != "excerpt")
+        .map(|(name, value)| {
+            (
+                name,
+                if name == "author" {
+                    "  Alex Writer  "
+                } else {
+                    value
+                },
+            )
+        })
+        .collect();
     let duplicate = submit(&app, "/api/editor/publish", &auth, &second).await;
     assert_eq!(
         duplicate.headers()[header::LOCATION],
         "/blog/test-post-2?notice=published"
     );
+    let without_summary = props(get(&app, "/blog/test-post-2", "", MEDIA).await).await;
+    assert_eq!(without_summary["discussion"]["article"]["excerpt"], "");
     let mut edit = form;
     edit[0].1 = "Edited post";
+    edit[1].1 = "   ";
     edit[3].1 = "Updated byline";
     let saved = submit(&app, "/api/editor/posts/test-post/edit", &auth, &edit).await;
     assert_eq!(
@@ -353,10 +382,18 @@ async fn journal_reader_and_editor_workflows() {
     );
     let article = props(get(&app, "/blog/test-post", &auth, MEDIA).await).await;
     assert_eq!(article["discussion"]["article"]["title"], "Edited post");
+    assert_eq!(article["discussion"]["article"]["excerpt"], "");
     assert_eq!(article["discussion"]["article"]["author"], "Updated byline");
     let editor_page = bytes(get(&app, "/editor", &auth, "text/html").await).await;
     let editor_page = std::str::from_utf8(&editor_page).unwrap();
     assert!(!editor_page.contains("/api/editor/default-author"));
+    assert!(editor_page.contains("Summary (optional)"));
+    let summary_field = editor_page
+        .split("<textarea ")
+        .filter_map(|part| part.split_once('>').map(|(tag, _)| tag))
+        .find(|tag| tag.contains("id=\"post-excerpt\""))
+        .unwrap();
+    assert!(!summary_field.contains("required"));
     let author_field = editor_page
         .split("<input ")
         .filter_map(|part| part.split_once('>').map(|(tag, _)| tag))
@@ -371,6 +408,8 @@ async fn journal_reader_and_editor_workflows() {
     let public = bytes(get(&app, "/blog/test-post", "", "text/html").await).await;
     let public = std::str::from_utf8(&public).unwrap();
     assert!(public.contains("<strong>bold</strong>") && public.contains("<pre><code>"));
+    assert!(!public.contains("class=\"article-deck\""));
+    assert!(!public.contains("name=\"description\""));
     let editor = props(get(&app, "/editor?post=test-post", &auth, MEDIA).await).await;
     assert_eq!(editor["post"]["body"], source);
     let editor_html = bytes(get(&app, "/editor?post=test-post", &auth, "text/html").await).await;

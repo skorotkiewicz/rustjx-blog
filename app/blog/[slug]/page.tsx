@@ -69,7 +69,7 @@ export default function Post({ discussion, bodyHtml, csrf, canEdit, notice }: Pr
         {notice && !discussionNotice && <p className="notice" role="status">{notice}</p>}
         <p className="eyebrow"><span/> {article.topic}</p>
         <h1>{article.title}</h1>
-        <p className="article-deck">{article.excerpt}</p>
+        {article.excerpt && <p className="article-deck">{article.excerpt}</p>}
         <NoteMeta note={article} author/>
         {canEdit && <a className="text-link editor-shortcut" href={`/editor?post=${slug}`}>Edit this note <Icon name="external" size={16}/></a>}
       </header>

@@ -8,7 +8,7 @@ function Featured({ note }: { note: Note }) {
       <div>
         <p className="eyebrow"><span/> Featured · {note.topic}</p>
         <h2 id="feature-title"><a href={`/blog/${note.slug}`} data-rustjx-link>{note.title}</a></h2>
-        <p className="pinned-deck">{note.excerpt}</p>
+        {note.excerpt && <p className="pinned-deck">{note.excerpt}</p>}
         <NoteMeta note={note} author/>
       </div>
       <a className="text-link" href={`/blog/${note.slug}`} data-rustjx-link>Read the essay <Icon name="arrow" size={17}/></a>

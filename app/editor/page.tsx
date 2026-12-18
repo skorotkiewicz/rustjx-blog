@@ -49,7 +49,7 @@ export default function Editor({ enabled, signedIn, csrf, topics, archive, post,
         <input type="hidden" name="csrf" value={csrf}/>
         <h2>{post ? "Note details" : "Write a note"}</h2>
         <label htmlFor="post-title">Title</label><input id="post-title" name="title" defaultValue={post?.title} maxLength={120} required/>
-        <label htmlFor="post-excerpt">Summary</label><textarea id="post-excerpt" name="excerpt" defaultValue={post?.excerpt} rows={2} maxLength={320} required/>
+        <label htmlFor="post-excerpt">Summary (optional)</label><textarea id="post-excerpt" name="excerpt" defaultValue={post?.excerpt} rows={2} maxLength={320}/>
         <div className="form-row">
           <div><label htmlFor="post-author">Author</label><input id="post-author" name="author" defaultValue={post?.author ?? defaultAuthor} placeholder="Your name" maxLength={60} required/></div>
           <div><label htmlFor="post-topic">Topic</label><select id="post-topic" name="topic" defaultValue={post?.topic || topics[0]?.name}>{topics.map(topic => <option key={topic.name} value={topic.name}>{topic.name}</option>)}</select></div>

@@ -3,9 +3,9 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
-const PAGE_SIZE: i64 = 9;
-const COMMENT_PAGE_SIZE: i64 = 30;
-const MAX_REPLY_DEPTH: i64 = 5;
+use crate::settings::Site;
+
+pub const MAX_REPLY_DEPTH: i64 = 5;
 
 #[derive(Debug, Deserialize)]
 pub struct PostForm {
@@ -179,7 +179,7 @@ pub fn default_author(db: &Connection) -> rusqlite::Result<String> {
         .unwrap_or_default())
 }
 
-fn remember_author(db: &Connection, author: &str) -> rusqlite::Result<()> {
+pub fn remember_author(db: &Connection, author: &str) -> rusqlite::Result<()> {
     db.execute(
         "INSERT INTO settings(key,value) VALUES ('default_author',?1)
         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -281,10 +281,19 @@ pub fn set_featured(db: &Connection, slug: &str, featured: bool) -> rusqlite::Re
     )? == 1)
 }
 
-pub fn archive(db: &Connection, query: ArchiveQuery, home: bool) -> rusqlite::Result<Archive> {
+pub fn archive(
+    db: &Connection,
+    query: ArchiveQuery,
+    home: bool,
+    site: &Site,
+) -> rusqlite::Result<Archive> {
     let topic = topic_name(db, query.topic.trim())?.unwrap_or_default();
     let q: String = query.q.trim().chars().take(100).collect();
-    let sort = if query.sort == "top" { "top" } else { "latest" };
+    let sort = if site.post_votes && query.sort == "top" {
+        "top"
+    } else {
+        "latest"
+    };
     let feature = if home && topic.is_empty() && q.is_empty() && sort == "latest" {
         db.query_row(
             &format!(
@@ -304,14 +313,20 @@ pub fn archive(db: &Connection, query: ArchiveQuery, home: bool) -> rusqlite::Re
         params![topic, q, omit],
         |r| r.get(0),
     )?;
-    let pages = count.div_euclid(PAGE_SIZE) + i64::from(count % PAGE_SIZE != 0);
+    let pages = count.div_euclid(site.notes_per_page) + i64::from(count % site.notes_per_page != 0);
     let pages = pages.max(1);
     let page = query.page.unwrap_or(1).clamp(1, pages);
     let order = if sort == "top" { "score DESC, " } else { "" };
     let mut statement = db.prepare(&format!("SELECT {CARD_COLUMNS} FROM posts p WHERE {predicate} ORDER BY {order}p.published_at DESC, p.id DESC LIMIT ?4 OFFSET ?5"))?;
     let notes = statement
         .query_map(
-            params![topic, q, omit, PAGE_SIZE, (page - 1) * PAGE_SIZE],
+            params![
+                topic,
+                q,
+                omit,
+                site.notes_per_page,
+                (page - 1) * site.notes_per_page
+            ],
             card,
         )?
         .collect::<rusqlite::Result<_>>()?;
@@ -361,6 +376,7 @@ pub fn discussion(
     visitor: &str,
     page: Option<i64>,
     focus: Option<i64>,
+    site: &Site,
 ) -> rusqlite::Result<Option<Discussion>> {
     let Some(article) = article(db, slug, visitor)? else {
         return Ok(None);
@@ -373,7 +389,8 @@ pub fn discussion(
         [post],
         |r| r.get(0),
     )?;
-    let pages = (count / COMMENT_PAGE_SIZE + i64::from(count % COMMENT_PAGE_SIZE != 0)).max(1);
+    let pages =
+        (count / site.threads_per_page + i64::from(count % site.threads_per_page != 0)).max(1);
     let mut page = page.unwrap_or(1).clamp(1, pages);
     if let Some(target) = focus
         && let Some((root, _)) = thread_root(db, post, target)?
@@ -383,7 +400,7 @@ pub fn discussion(
             params![post, root],
             |r| r.get(0),
         )?;
-        page = newer / COMMENT_PAGE_SIZE + 1;
+        page = newer / site.threads_per_page + 1;
     }
     let mut statement = db.prepare("WITH RECURSIVE thread(id,depth) AS (
         SELECT id,0 FROM (SELECT id FROM comments WHERE post_id=?1 AND parent_id IS NULL ORDER BY id DESC LIMIT ?3 OFFSET ?4)
@@ -397,8 +414,8 @@ pub fn discussion(
     let mut rows = statement.query(params![
         post,
         visitor,
-        COMMENT_PAGE_SIZE,
-        (page - 1) * COMMENT_PAGE_SIZE,
+        site.threads_per_page,
+        (page - 1) * site.threads_per_page,
         MAX_REPLY_DEPTH
     ])?;
     let mut children = HashMap::<i64, Vec<Comment>>::new();
@@ -417,7 +434,7 @@ pub fn discussion(
             body: row.get(2)?,
             created_at: row.get(3)?,
             deleted,
-            can_reply: !deleted && depth < MAX_REPLY_DEPTH,
+            can_reply: site.comments_open && !deleted && depth < site.reply_depth,
             score: row.get(7)?,
             vote: row.get(8)?,
             replies,
@@ -440,6 +457,7 @@ pub enum CommentWrite {
     Created(i64),
     Missing,
     DepthLimit,
+    Closed,
 }
 
 pub fn comment(
@@ -449,6 +467,10 @@ pub fn comment(
     body: &str,
     parent: Option<i64>,
 ) -> rusqlite::Result<CommentWrite> {
+    let site = Site::load(db)?;
+    if !site.comments_open {
+        return Ok(CommentWrite::Closed);
+    }
     let Some(post) = post_id(db, slug)? else {
         return Ok(CommentWrite::Missing);
     };
@@ -464,7 +486,7 @@ pub fn comment(
         let Some((_, depth)) = thread_root(db, post, parent)? else {
             return Ok(CommentWrite::Missing);
         };
-        if depth >= MAX_REPLY_DEPTH {
+        if depth >= site.reply_depth {
             return Ok(CommentWrite::DepthLimit);
         }
     }

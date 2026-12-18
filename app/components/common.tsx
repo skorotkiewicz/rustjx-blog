@@ -54,3 +54,29 @@ export function Pagination({ page, pages, href }: { page: number; pages: number;
 export function queryString(values: Record<string, string | number>) {
   return Object.entries(values).filter(([, value]) => value !== "").map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`).join("&");
 }
+
+export type Site = {
+  branding: {
+    name: string; mark: string; tagline: string; description: string;
+    home_label: string; archive_label: string; intro: string; archive_title: string;
+    archive_intro: string; feature_link: string; discussion_label: string;
+    comment_prompt: string; footer: string; accent: string;
+  };
+  notes_per_page: number; threads_per_page: number; reply_depth: number;
+  comments_open: boolean; post_votes: boolean; comment_votes: boolean;
+};
+
+export function Login({ enabled, csrf, admin = false }: { enabled: boolean; csrf: string; admin?: boolean }) {
+  if (!enabled) return <p className="notice">Publishing and site settings are disabled. Set <code>BLOG_EDITOR_PASSWORD</code> to a strong password of at least 16 characters before starting the server.</p>;
+  return <form className="form-panel login-form" action="/api/editor/login" method="post">
+    <input type="hidden" name="csrf" value={csrf}/>
+    {admin && <input type="hidden" name="destination" value="admin"/>}
+    <h2>Sign in</h2><p>Use the editor password to manage site settings, notes and discussions.</p>
+    <label htmlFor="editor-password">Editor password</label><input id="editor-password" name="password" type="password" autoComplete="current-password" required/>
+    <button className="button" type="submit">Sign in <Icon name="arrow" size={17}/></button>
+  </form>;
+}
+
+export function Logout({ csrf }: { csrf: string }) {
+  return <form action="/api/editor/logout" method="post"><input type="hidden" name="csrf" value={csrf}/><button className="button button-outline" type="submit">Sign out</button></form>;
+}

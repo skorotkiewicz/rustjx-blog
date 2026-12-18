@@ -536,7 +536,8 @@ async fn journal_reader_and_editor_workflows() {
             .any(|name| name == "Rust & Tools")
     );
     assert_eq!(crate::posts::featured_slug(&db).unwrap(), None);
-    let remaining = crate::posts::archive(&db, Default::default(), false).unwrap();
+    let remaining =
+        crate::posts::archive(&db, Default::default(), false, &Default::default()).unwrap();
     assert_eq!(remaining.count, 8);
     let discussion = crate::posts::discussion(
         &db,
@@ -544,6 +545,7 @@ async fn journal_reader_and_editor_workflows() {
         viewer.split_once('=').unwrap().1,
         None,
         None,
+        &Default::default(),
     )
     .unwrap()
     .unwrap();
@@ -590,9 +592,10 @@ fn legacy_database_preserves_post_ids_and_discussions() {
         )
         .unwrap();
     assert_eq!(legacy_columns, 0);
-    let discussion = crate::posts::discussion(&db, "old-post", "visitor", None, None)
-        .unwrap()
-        .unwrap();
+    let discussion =
+        crate::posts::discussion(&db, "old-post", "visitor", None, None, &Default::default())
+            .unwrap()
+            .unwrap();
     assert_eq!(discussion.article.card.topic, "Culture");
     assert_eq!(discussion.article.card.published_at, "2025-01-02T03:04:05Z");
     assert_eq!(discussion.article.vote, 1);
@@ -786,6 +789,7 @@ async fn replies_keep_their_thread_page_and_survive_parent_moderation() {
         viewer.split_once('=').unwrap().1,
         None,
         Some(first_reply),
+        &Default::default(),
     )
     .unwrap()
     .unwrap();
@@ -850,5 +854,155 @@ fn post_slugs_transliterate_prevent_collisions_and_keep_existing_urls() {
             .unwrap()
             .as_deref(),
         Some("ascl")
+    );
+}
+
+#[tokio::test]
+async fn admin_settings_are_protected_persistent_and_applied_to_readers() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("blog.sqlite3");
+    let start = || {
+        router(
+            Blog::new(Blog::open(&path, true).unwrap(), Some(PASSWORD), false),
+            "http://127.0.0.1:8080".parse().unwrap(),
+        )
+        .unwrap()
+    };
+    let app = start();
+    let login_page = get(&app, "/admin", "", MEDIA).await;
+    assert_eq!(
+        login_page.headers()[header::CACHE_CONTROL],
+        "private, no-store"
+    );
+    let viewer = cookie(&login_page);
+    let data = props(login_page).await;
+    assert_eq!(data["signedIn"], false);
+    let csrf = data["csrf"].as_str().unwrap();
+    let login = submit(
+        &app,
+        "/api/editor/login",
+        &viewer,
+        &[
+            ("csrf", csrf),
+            ("password", PASSWORD),
+            ("destination", "admin"),
+        ],
+    )
+    .await;
+    assert_eq!(login.headers()[header::LOCATION], "/admin");
+    let auth = format!("{viewer}; {}", cookie(&login));
+    let panel = bytes(get(&app, "/admin", &auth, "text/html").await).await;
+    let panel = std::str::from_utf8(&panel).unwrap();
+    assert!(panel.contains("action=\"/api/admin/settings\""));
+    assert!(
+        panel.contains(
+            "An independent journal about the things we notice, make, and keep.</textarea>"
+        )
+    );
+    let url = "/api/admin/settings";
+    let mut form = [
+        ("csrf", csrf),
+        ("notes_per_page", "2"),
+        ("name", "  Field Journal  "),
+        ("mark", "FJ"),
+        ("tagline", "Outside"),
+        ("description", "Trails & tales"),
+        ("intro", "<script>hello</script>"),
+        ("archive_intro", "Find a trail"),
+        ("archive_title", "All trails"),
+        ("home_label", "Start"),
+        ("archive_label", "Explore"),
+        ("footer", "From the trail"),
+        ("accent", "green"),
+        ("feature_link", "Read more"),
+        ("discussion_label", "Campfire"),
+        ("comment_prompt", "Join us"),
+        ("default_author", "Private byline"),
+        ("threads_per_page", "1"),
+        ("reply_depth", "0"),
+        ("comments_open", "false"),
+        ("post_votes", "false"),
+        ("comment_votes", "false"),
+    ];
+    assert_eq!(
+        submit(&app, url, &viewer, &form).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    form[0].1 = "expired";
+    assert_eq!(
+        submit(&app, url, &auth, &form).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    form[0].1 = csrf;
+    form[1].1 = "0";
+    assert_eq!(
+        submit(&app, url, &auth, &form).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    form[1].1 = "2";
+    assert_eq!(
+        props(get(&app, "/editor", &auth, MEDIA).await).await["defaultAuthor"],
+        ""
+    );
+    let saved = submit(&app, url, &auth, &form).await;
+    assert_eq!(saved.status(), StatusCode::SEE_OTHER);
+    assert_eq!(saved.headers()[header::LOCATION], "/admin?notice=saved");
+    let editor = props(get(&app, "/editor", &auth, MEDIA).await).await;
+    assert_eq!(editor["defaultAuthor"], "Private byline");
+    drop(app);
+
+    let app = start();
+    for path in ["/", "/blog", FEATURE, "/editor", "/admin"] {
+        let html = bytes(get(&app, path, &viewer, "text/html").await).await;
+        let html = std::str::from_utf8(&html).unwrap();
+        assert!(html.contains("data-accent=\"green\""));
+        assert!(html.contains("<p>From the trail</p>"));
+        assert!(!html.contains("Margin Notes") && !html.contains("Private byline"));
+        if matches!(path, "/" | "/blog") {
+            assert!(html.contains("name=\"description\" content=\"Trails &amp; tales\""));
+        }
+        if path == "/" {
+            assert!(html.contains("Field Journal — Outside</title>"));
+            assert!(html.contains("&lt;script&gt;hello&lt;/script&gt;"));
+            assert!(!html.contains("<script>hello</script>"));
+        } else if path == FEATURE {
+            assert!(html.contains("Comments are closed.") && html.contains("Sam Rivera"));
+            assert!(!html.contains("class=\"vote-control\"") && !html.contains("Leave a comment"));
+        } else if path == "/admin" {
+            assert!(!html.contains("action=\"/api/admin/settings\""));
+        }
+    }
+    let archive = props(get(&app, "/blog?sort=top", &viewer, MEDIA).await).await;
+    assert_eq!(archive["archive"]["pages"], 4);
+    assert_eq!(archive["archive"]["sort"], "latest");
+    let vote = format!("/api{FEATURE}/vote");
+    assert_eq!(
+        submit(&app, &vote, &viewer, &[("csrf", csrf), ("value", "1")])
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        submit(
+            &app,
+            &vote,
+            &viewer,
+            &[("csrf", csrf), ("value", "1"), ("comment", "1")]
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    let comment = format!("/api{FEATURE}/comments");
+    assert_eq!(
+        submit(
+            &app,
+            &comment,
+            &viewer,
+            &[("csrf", csrf), ("author", "A"), ("body", "Hi")]
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
     );
 }

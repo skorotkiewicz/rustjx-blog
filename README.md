@@ -13,13 +13,26 @@ cargo rustjx dev
 
 Open [http://127.0.0.1:8080](http://127.0.0.1:8080). The app creates `data/blog.sqlite3` and seeds it with sample essays and a comment by default. Comments, votes, and published notes survive restarts. Clearing cookies resets a browser's voting identity; this is one vote per browser cookie, not one vote per person.
 
-To enable publishing and moderation, set a strong, unique editor password of at least 16 characters before starting the server. For example, from Bash or Zsh:
+To enable site settings, publishing, and moderation, set a strong, unique editor password of at least 16 characters before starting the server. For example, from Bash or Zsh:
 
 ```sh
 export BLOG_EDITOR_PASSWORD="$(openssl rand -hex 24)"
 printf '%s\n' "$BLOG_EDITOR_PASSWORD"
 cargo rustjx dev
 ```
+
+## Admin panel
+
+Open [Admin](http://127.0.0.1:8080/admin) from the footer and sign in with the editor password. The panel and `/editor` share a session. Choose **Save settings** to apply all sections immediately. Settings persist in SQLite across restarts. Until the first save, existing blogs keep their original defaults.
+
+- **Site & search**: change the site name, browser title tagline, meta description, and default author. The meta description is used for the homepage and archive, including their Open Graph descriptions. Individual notes use their own summaries.
+- **Appearance**: customize the logo text, accent color, navigation labels, and footer.
+- **Homepage & archive**: edit the visible introductions, archive heading, featured note link text, and number of notes per page.
+- **Discussion**: control new comments, note and comment votes, thread pagination, reply depth, and comment prompts. Set depth to zero for top-level comments only. Closing comments or lowering depth preserves existing threads. Disabling voting keeps existing votes.
+
+Database location, seeding, the password, and server addresses remain deployment settings. They are not editable through the browser.
+
+## Publishing
 
 Sign in at `/editor` to publish, edit, or delete notes. Enter your name in **Author** when publishing a new note. The editor remembers the last published byline for the next new note. Editing an existing note does not change that default. Use **Topics → Add topic** to create a topic without changing code; it will appear in the post editor and archive filters. Use **Remove** next to an unused topic to delete it. If a topic has notes, edit those notes and move them to another topic first. Keep at least one topic. To feature a post, open it in the editor and click **Feature on homepage**. Only one post is featured at a time; **Remove feature** leaves the homepage without a featured post. To remove a comment, sign in and open its article. Editor sessions expire after eight hours or when the server restarts. Posts support Markdown (including tables, task lists, and footnotes). Specify a language on a fenced code block (for example, `rust`) for syntax highlighting. Raw HTML is displayed as text, and unsafe URLs are removed. Comments remain plain text. Click **Reply** beneath a comment to start or continue a thread. Replies can nest up to five levels; moderating a parent comment preserves its replies.
 
@@ -29,7 +42,7 @@ Sign in at `/editor` to publish, edit, or delete notes. Enter your name in **Aut
 | --- | --- | --- |
 | `BLOG_DB` | `data/blog.sqlite3` | SQLite file path; keep it on a writable persistent volume. |
 | `BLOG_SEED` | enabled | Set to `0` to skip inserting the demo content. Set it consistently if you want to keep a database unseeded. |
-| `BLOG_EDITOR_PASSWORD` | unset | Leave unset for a read-and-discuss blog with publishing disabled. |
+| `BLOG_EDITOR_PASSWORD` | unset | Leave unset to disable admin and editor access. |
 | `RUSTJX_ADDR` | `127.0.0.1:8080` | Listen address. |
 | `RUSTJX_PUBLIC_URL` | local listen URL | Canonical origin. Required for wildcard listeners. An HTTPS URL enables Secure cookies. |
 

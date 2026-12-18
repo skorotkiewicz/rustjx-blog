@@ -1,15 +1,21 @@
-import type { ReactNode } from "react";
-import { Icon } from "./components/common";
+import { isValidElement, type ReactNode } from "react";
+import { Icon, type Site } from "./components/common";
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <>
+  // RustJX passes page props to the child, not to the layout. 404s have no props.
+  const brand = isValidElement<{ site?: Site }>(children) ? children.props.site?.branding : undefined;
+  const wordmark = <a className="wordmark" href="/" data-rustjx-link>
+    {brand?.mark && <span className="wordmark-icon" aria-hidden="true">{brand.mark}</span>}
+    {brand?.name ?? "Home"}
+  </a>;
+  return <div className="site" data-accent={brand?.accent}>
     <a className="skip-link" href="#content">Skip to content</a>
     <header className="site-header">
       <div className="shell header-inner">
-        <a className="wordmark" href="/" data-rustjx-link><span className="wordmark-icon" aria-hidden="true">&gt;_</span> Margin Notes</a>
+        {wordmark}
         <nav className="site-nav" aria-label="Main">
-          <a href="/" data-rustjx-link>Journal</a>
-          <a href="/blog" data-rustjx-link>Archive</a>
+          {brand && <a href="/" data-rustjx-link>{brand.home_label}</a>}
+          <a href="/blog" data-rustjx-link>{brand?.archive_label ?? "Archive"}</a>
           <a className="nav-search" href="/blog#archive-search-input" aria-label="Search the archive" title="Search the archive"><Icon name="search" size={18}/></a>
         </nav>
       </div>
@@ -17,9 +23,9 @@ export default function Layout({ children }: { children: ReactNode }) {
     <main id="content" tabIndex={-1}>{children}</main>
     <footer className="site-footer">
       <div className="shell footer-inner">
-        <div><a className="wordmark" href="/" data-rustjx-link><span className="wordmark-icon" aria-hidden="true">&gt;_</span> Margin Notes</a><p>Built with RustJX and SQLite.</p></div>
-        <nav aria-label="Footer"><a href="/blog" data-rustjx-link>Archive</a><a href="/editor" data-rustjx-link>Editor</a></nav>
+        <div>{wordmark}{brand?.footer && <p>{brand.footer}</p>}</div>
+        <nav aria-label="Footer"><a href="/blog" data-rustjx-link>{brand?.archive_label ?? "Archive"}</a><a href="/editor" data-rustjx-link>Editor</a><a href="/admin" data-rustjx-link>Admin</a></nav>
       </div>
     </footer>
-  </>;
+  </div>;
 }

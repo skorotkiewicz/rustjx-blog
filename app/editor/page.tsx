@@ -1,4 +1,4 @@
-import { Icon, NoteDate, Pagination, type Archive, type Article } from "../components/common";
+import { Icon, Login, Logout, NoteDate, Pagination, type Archive, type Article } from "../components/common";
 
 type Props = { enabled: boolean; signedIn: boolean; csrf: string; topics: { name: string; notes: number }[]; archive: Archive | null; post: Article | null; notice: string | null; topicNotice: string | null; featuredSlug: string | null; defaultAuthor: string };
 
@@ -7,16 +7,11 @@ export default function Editor({ enabled, signedIn, csrf, topics, archive, post,
   return <section className="reading editor-page">
     <header className="editor-header">
       <div><p className="eyebrow"><span/> Journal workspace</p><h1>{post ? "Edit note" : "Editor"}</h1></div>
-      {signedIn && <form action="/api/editor/logout" method="post"><input type="hidden" name="csrf" value={csrf}/><button className="button button-outline" type="submit">Sign out</button></form>}
+      {signedIn && <Logout csrf={csrf}/>}
     </header>
     {notice && <p className="notice" role="status">{notice}</p>}
-    {!enabled ? <p className="notice">Publishing is disabled. To enable it, set <code>BLOG_EDITOR_PASSWORD</code> before starting the server.</p> : !signedIn ?
-      <form className="form-panel login-form" action="/api/editor/login" method="post">
-        <input type="hidden" name="csrf" value={csrf}/>
-        <h2>Sign in</h2><p>Use the editor password to publish notes and moderate discussions.</p>
-        <label htmlFor="editor-password">Editor password</label><input id="editor-password" name="password" type="password" autoComplete="current-password" required/>
-        <button className="button" type="submit">Sign in <Icon name="arrow" size={17}/></button>
-      </form> : <>
+    {!signedIn ? <Login enabled={enabled} csrf={csrf}/> : <>
+      <a className="text-link editor-shortcut" href="/admin">Site settings <Icon name="arrow" size={17}/></a>
       {post ? <a className="text-link back-link" href="/editor"><Icon name="back" size={17}/> All notes in editor</a> : <section id="topics" className="editor-topics" aria-labelledby="topics-title">
         <h2 id="topics-title">Topics</h2>
         <p className="quiet">Move any assigned notes to another topic before removing it.</p>
@@ -45,7 +40,7 @@ export default function Editor({ enabled, signedIn, csrf, topics, archive, post,
           <button type="submit" className="button button-outline">{isFeatured ? "Remove feature" : "Feature on homepage"}</button>
         </form>
       </section>}
-      <form className="form-panel edit-form" action={post ? `/api/editor/posts/${post.slug}/edit` : "/api/editor/publish"} method="post">
+      <form id="write" className="form-panel edit-form" action={post ? `/api/editor/posts/${post.slug}/edit` : "/api/editor/publish"} method="post">
         <input type="hidden" name="csrf" value={csrf}/>
         <h2>{post ? "Note details" : "Write a note"}</h2>
         <label htmlFor="post-title">Title</label><input id="post-title" name="title" defaultValue={post?.title} maxLength={120} required/>

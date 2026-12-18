@@ -24,6 +24,7 @@ use uuid::Uuid;
 use crate::{
     posts::{self, ArchiveQuery, PostForm},
     seed,
+    settings::{SettingsForm, Site},
 };
 
 const YEAR: u64 = 365 * 24 * 60 * 60;
@@ -243,6 +244,10 @@ pub fn mount(app: App) -> App {
         post(vote).layer(DefaultBodyLimit::max(1024)),
     )
     .api(
+        "/api/admin/settings",
+        post(save_settings).layer(DefaultBodyLimit::max(40 * 1024)),
+    )
+    .api(
         "/api/editor/login",
         post(login).layer(DefaultBodyLimit::max(4 * 1024)),
     )
@@ -281,24 +286,32 @@ pub fn mount(app: App) -> App {
 }
 
 pub async fn archive(page: Page, blog: Blog, query: ArchiveQuery, home: bool) -> Result<Response> {
-    let (archive, topics) = blog
-        .db(move |db| Ok((posts::archive(db, query, home)?, posts::topics(db)?)))
+    let (archive, topics, site) = blog
+        .db(move |db| {
+            let site = Site::load(db)?;
+            Ok((
+                posts::archive(db, query, home, &site)?,
+                posts::topics(db)?,
+                site,
+            ))
+        })
         .await?;
-    let title = if home {
-        "Margin Notes — An independent journal"
+    let brand = &site.branding;
+    let title = if !home {
+        format!("{} — {}", brand.archive_label, brand.name)
+    } else if brand.tagline.is_empty() {
+        brand.name.clone()
     } else {
-        "Archive — Margin Notes"
+        format!("{} — {}", brand.name, brand.tagline)
     };
     Ok(page
         .session_independent()
         .cache_control(NO_STORE)
         .render(
-            json!({ "archive": archive, "home": home, "topics": topics }),
+            json!({ "archive": archive, "home": home, "topics": topics, "site": site }),
             Metadata {
-                title: Some(title.into()),
-                description: Some(
-                    "An independent journal about the things we notice, make, and keep.".into(),
-                ),
+                title: Some(title),
+                description: (!brand.description.is_empty()).then(|| brand.description.clone()),
                 ..Default::default()
             },
         )
@@ -323,14 +336,23 @@ pub async fn article(
     let can_edit = blog.is_editor(&headers);
     let csrf = csrf_token(&visitor);
     let fresh_cookie = fresh.then(|| visitor.clone());
-    let Some(mut discussion) = blog
-        .db(move |db| posts::discussion(db, &slug, &visitor, query.comments, query.focus))
+    let (Some(mut discussion), site) = blog
+        .db(move |db| {
+            let site = Site::load(db)?;
+            Ok((
+                posts::discussion(db, &slug, &visitor, query.comments, query.focus, &site)?,
+                site,
+            ))
+        })
         .await?
     else {
         return Ok(page.not_found().await);
     };
     let metadata = Metadata {
-        title: Some(format!("{} — Margin Notes", discussion.article.card.title)),
+        title: Some(format!(
+            "{} — {}",
+            discussion.article.card.title, site.branding.name
+        )),
         description: (!discussion.article.card.excerpt.is_empty())
             .then(|| discussion.article.card.excerpt.clone()),
         canonical: Some(format!("/blog/{}", discussion.article.card.slug)),
@@ -348,7 +370,7 @@ pub async fn article(
     let body_html = tokio::task::spawn_blocking(move || crate::markdown::render(&source))
         .await
         .map_err(Error::internal)?;
-    let mut response = page.cache_control(NO_STORE).render(json!({ "discussion": discussion, "bodyHtml": body_html, "csrf": csrf, "canEdit": can_edit, "notice": notice }), metadata).await;
+    let mut response = page.cache_control(NO_STORE).render(json!({ "site": site, "discussion": discussion, "bodyHtml": body_html, "csrf": csrf, "canEdit": can_edit, "notice": notice }), metadata).await;
     if let Some(fresh_cookie) = fresh_cookie {
         // The visitor ID is deliberately not included in the serialized page props.
         blog.set_cookie(&mut response, false, &fresh_cookie, YEAR);
@@ -379,23 +401,22 @@ pub async fn editor(
         },
         _ => None,
     };
-    let archive = if signed_in && selected.is_none() {
-        Some(
-            blog.db(move |db| {
-                posts::archive(
-                    db,
-                    ArchiveQuery {
-                        page: query.page,
-                        ..Default::default()
-                    },
-                    false,
-                )
-            })
-            .await?,
-        )
-    } else {
-        None
-    };
+    let list_posts = signed_in && selected.is_none();
+    let (site, archive) = blog
+        .db(move |db| {
+            let site = Site::load(db)?;
+            let archive = if list_posts {
+                let query = ArchiveQuery {
+                    page: query.page,
+                    ..Default::default()
+                };
+                Some(posts::archive(db, query, false, &site)?)
+            } else {
+                None
+            };
+            Ok((site, archive))
+        })
+        .await?;
     let (topics, featured_slug, default_author) = if signed_in {
         blog.db(|db| {
             Ok((
@@ -434,11 +455,11 @@ pub async fn editor(
             json!({
                 "enabled": enabled, "signedIn": signed_in, "post": selected, "archive": archive,
                 "csrf": csrf_token(&visitor), "topics": topics, "notice": notice, "topicNotice": topic_notice, "featuredSlug": featured_slug,
-                "defaultAuthor": default_author,
+                "defaultAuthor": default_author, "site": site,
             }),
             Metadata {
                 robots: Some("noindex".into()),
-                ..Metadata::title("Editor — Margin Notes")
+                ..Metadata::title(format!("Editor — {}", site.branding.name))
             },
         )
         .await;
@@ -446,6 +467,61 @@ pub async fn editor(
         blog.set_cookie(&mut response, false, &visitor, YEAR);
     }
     Ok(response)
+}
+
+#[derive(Deserialize)]
+pub struct AdminQuery {
+    notice: Option<String>,
+}
+
+pub async fn admin(
+    page: Page,
+    blog: Blog,
+    query: AdminQuery,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let enabled = blog.0.password.is_some();
+    let signed_in = blog.is_editor(&headers);
+    let (visitor, fresh) = blog.visitor(&headers);
+    let (site, author) = blog
+        .db(move |db| {
+            Ok((
+                Site::load(db)?,
+                signed_in.then(|| posts::default_author(db)).transpose()?,
+            ))
+        })
+        .await?;
+    let notice = match (signed_in, query.notice.as_deref()) {
+        (true, Some("saved")) => Some("Settings saved. Your changes are live."),
+        (false, Some("login")) => Some("That password didn’t match."),
+        _ => None,
+    };
+    let mut response = page
+        .cache_control(NO_STORE)
+        .render(
+            json!({"site": site, "defaultAuthor": author, "enabled": enabled, "signedIn": signed_in,
+               "notice": notice, "csrf": csrf_token(&visitor)}),
+            Metadata {
+                robots: Some("noindex".into()),
+                ..Metadata::title(format!("Admin — {}", site.branding.name))
+            },
+        )
+        .await;
+    if fresh && enabled {
+        blog.set_cookie(&mut response, false, &visitor, YEAR);
+    }
+    Ok(response)
+}
+
+async fn save_settings(
+    Extension(blog): Extension<Blog>,
+    headers: HeaderMap,
+    Form(form): Form<SettingsForm>,
+) -> Result<Response> {
+    blog.require_editor(&headers, &form.csrf)?;
+    let (site, author) = form.validate().map_err(Error::bad)?;
+    blog.db(move |db| site.save(db, &author)).await?;
+    Ok(redirect("/admin?notice=saved"))
 }
 
 #[derive(Deserialize)]
@@ -483,6 +559,9 @@ async fn add_comment(
     let id = match created {
         posts::CommentWrite::Created(id) => id,
         posts::CommentWrite::Missing => return Err(Error::missing()),
+        posts::CommentWrite::Closed => {
+            return Err(Error(StatusCode::FORBIDDEN, "Comments are closed."));
+        }
         posts::CommentWrite::DepthLimit => {
             return Err(Error::bad(
                 "This thread has reached the maximum reply depth.",
@@ -519,8 +598,25 @@ async fn vote(
     }
     let key = slug.clone();
     let found = blog
-        .db(move |db| posts::vote(db, &key, form.comment, &visitor, form.value))
-        .await?;
+        .db(move |db| {
+            let site = Site::load(db)?;
+            let enabled = if form.comment.is_some() {
+                site.comment_votes
+            } else {
+                site.post_votes
+            };
+            if !enabled {
+                return Ok(Err(Error(StatusCode::FORBIDDEN, "Voting is disabled.")));
+            }
+            Ok(Ok(posts::vote(
+                db,
+                &key,
+                form.comment,
+                &visitor,
+                form.value,
+            )?))
+        })
+        .await??;
     if !found {
         return Err(Error::missing());
     }
@@ -536,6 +632,7 @@ async fn vote(
 struct LoginForm {
     csrf: String,
     password: String,
+    destination: Option<String>,
 }
 
 async fn login(
@@ -544,6 +641,7 @@ async fn login(
     Form(form): Form<LoginForm>,
 ) -> Result<Response> {
     blog.csrf(&headers, &form.csrf)?;
+    let admin = form.destination.as_deref() == Some("admin");
     let expected = blog
         .0
         .password
@@ -570,7 +668,11 @@ async fn login(
     if !bool::from(digest(&form.password).ct_eq(&expected)) {
         sessions.failed_since.get_or_insert(now);
         sessions.failures += 1;
-        return Ok(redirect("/editor?notice=login"));
+        return Ok(redirect(if admin {
+            "/admin?notice=login"
+        } else {
+            "/editor?notice=login"
+        }));
     }
     sessions.active.retain(|_, expiry| *expiry > now);
     if let Some(previous) = blog.cookie(&headers, true) {
@@ -591,7 +693,7 @@ async fn login(
         .insert(digest(&session), now + Duration::from_secs(EDITOR_SECONDS));
     sessions.failures = 0;
     sessions.failed_since = None;
-    let mut response = redirect("/editor");
+    let mut response = redirect(if admin { "/admin" } else { "/editor" });
     blog.set_cookie(&mut response, true, &session, EDITOR_SECONDS);
     Ok(response)
 }

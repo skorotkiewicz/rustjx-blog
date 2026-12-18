@@ -2,6 +2,7 @@ mod blog;
 mod markdown;
 mod posts;
 mod seed;
+mod settings;
 
 use axum::{Extension, Router};
 use blog::Blog;
@@ -68,7 +69,7 @@ fn main() -> io::Result<()> {
         );
         drop(password);
         let router = router(blog, origin)?;
-        println!("Margin Notes · {public_url} (listening on {local})");
+        println!("Blog · {public_url} (listening on {local})");
         axum::serve(listener, router)
             .with_graceful_shutdown(shutdown())
             .await

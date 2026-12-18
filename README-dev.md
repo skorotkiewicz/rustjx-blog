@@ -104,7 +104,7 @@ git push origin v0.1.1
 
 Tags beginning with `v` trigger a release after all six packaged builds pass their startup checks. Tags such as `v0.2.0-rc.1` produce prereleases. The workflow can also be run manually to build artifacts without publishing.
 
-On the `fs` branch, you can run `just add-tag` after committing the updated `Cargo.toml` version. It reads the version from the committed `Cargo.toml`, pushes `fs`, and creates and pushes an annotated `v<version>` tag. Staged and unstaged changes are not included. `just remove-tag v0.1.1` deletes that tag locally and on `origin`; omit the tag to choose with `fzf`. Removing a tag does not roll back an already-published release or AUR package.
+On the `fs` branch, you can run `just add-tag` after committing the updated `Cargo.toml` version. It reads the version from the committed `Cargo.toml` and stops before pushing if the tag already exists locally. Otherwise, it pushes `fs` and creates and pushes an annotated `v<version>` tag. It does not stage, commit, or push local edits. `just remove-tag v0.1.1` deletes that tag locally and on `origin`; omit the tag to choose with `fzf`. Removing a tag does not roll back an already-published release or AUR package.
 
 ### Arch Linux / AUR
 

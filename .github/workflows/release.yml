@@ -136,7 +136,9 @@ jobs:
         with:
           pkgname: rustjx-blog-bin
           pkgbuild: ./arch/PKGBUILD
-          assets: ./arch/.SRCINFO
+          assets: |
+            ./arch/.SRCINFO
+            ./arch/rustjx-blog.install
           commit_username: ${{ secrets.AUR_USERNAME }}
           commit_email: ${{ secrets.AUR_EMAIL }}
           ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}

@@ -59,12 +59,16 @@ def main(target: str) -> None:
     windows = target.endswith("-windows-msvc")
     name = "rustjx-blog.exe" if windows else "rustjx-blog"
     build = Path("target", target, "release").resolve()
+    repo = Path(__file__).resolve().parents[2]
     output = Path("release-assets")
     output.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         staging = Path(temp)
         shutil.copy2(build / name, staging / name)
-        shutil.copyfile(Path(__file__).resolve().parents[2] / "LICENSE", staging / "LICENSE")
+        shutil.copyfile(repo / "LICENSE", staging / "LICENSE")
+        if target.endswith("-linux-gnu"):
+            for template in ("rustjx-blog.service", "rustjx-blog.env.example"):
+                shutil.copyfile(repo / "examples" / "systemd" / template, staging / template)
         archive = shutil.make_archive(str(output / f"rustjx-blog-{target}"),
                                       "zip" if windows else "gztar", root_dir=staging)
     with tempfile.TemporaryDirectory() as temp:

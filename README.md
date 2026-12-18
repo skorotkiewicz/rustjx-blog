@@ -23,7 +23,7 @@ cargo rustjx dev
 
 ## Admin panel
 
-Open [Admin](http://127.0.0.1:8080/admin) from the footer and sign in with the editor password. The panel and `/editor` share a session. Choose **Save settings** to apply all sections immediately. Settings persist in `settings.json` across restarts.
+Open [Panel](http://127.0.0.1:8080/editor) from the footer and sign in with the editor password. You’ll land in the editor. Once signed in, you’ll find **Editor** and **Admin** in the header. They share a session. Choose **Save settings** to apply all sections immediately. Settings persist in `settings.json` across restarts.
 
 - **Site & search**: change the site name, browser title tagline, meta description, and default author. The meta description is used for the homepage and archive, including their Open Graph descriptions. Individual notes use their own summaries.
 - **Appearance**: customize the logo text, accent color, navigation labels, and footer.

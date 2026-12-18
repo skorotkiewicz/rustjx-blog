@@ -265,7 +265,14 @@ pub fn mount(app: App) -> App {
     )
 }
 
-pub async fn archive(page: Page, blog: Blog, query: ArchiveQuery, home: bool) -> Result<Response> {
+pub async fn archive(
+    page: Page,
+    blog: Blog,
+    query: ArchiveQuery,
+    home: bool,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let signed_in = blog.is_editor(&headers);
     let (archive, topics, site) = blog
         .with_store(move |store| {
             let settings = store.settings()?;
@@ -282,10 +289,9 @@ pub async fn archive(page: Page, blog: Blog, query: ArchiveQuery, home: bool) ->
         format!("{} — {}", brand.name, brand.tagline)
     };
     Ok(page
-        .session_independent()
         .cache_control(NO_STORE)
         .render(
-            json!({ "archive": archive, "home": home, "topics": topics, "site": site }),
+            json!({ "archive": archive, "home": home, "topics": topics, "site": site, "signedIn": signed_in }),
             Metadata {
                 title: Some(title),
                 description: (!brand.description.is_empty()).then(|| brand.description.clone()),

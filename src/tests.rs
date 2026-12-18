@@ -1055,3 +1055,71 @@ fn handwritten_notes_support_search_votes_and_sorting() {
     assert!(posts::vote(&store, "first", None, "reader", -1).is_err());
     assert_eq!(fs::read_to_string(json).unwrap(), "invalid JSON");
 }
+
+#[tokio::test]
+async fn header_shows_editor_and_admin_only_after_sign_in() {
+    let folder = tempfile::tempdir().unwrap();
+    let app = router(
+        Blog::new(
+            Store::open(folder.path(), true).unwrap(),
+            Some(PASSWORD),
+            false,
+        ),
+        "http://127.0.0.1:8080".parse().unwrap(),
+    )
+    .unwrap();
+    let login_page = get(&app, "/editor", "", MEDIA).await;
+    let viewer = cookie(&login_page);
+    let data = props(login_page).await;
+    let csrf = data["csrf"].as_str().unwrap();
+    let login = submit(
+        &app,
+        "/api/editor/login",
+        &viewer,
+        &[("csrf", csrf), ("password", PASSWORD)],
+    )
+    .await;
+    assert_eq!(login.headers()[header::LOCATION], "/editor");
+    let auth = format!("{viewer}; {}", cookie(&login));
+
+    for (cookies, signed_in) in [(&viewer, false), (&auth, true)] {
+        for path in ["/", "/blog", FEATURE, "/admin", "/editor"] {
+            let response = get(&app, path, cookies, "text/html").await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(
+                response.headers()[header::CACHE_CONTROL],
+                "private, no-store"
+            );
+            let body = bytes(response).await;
+            let html = std::str::from_utf8(&body).unwrap();
+            let nav = |label: &str| {
+                html.split_once(&format!("aria-label=\"{label}\""))
+                    .unwrap()
+                    .1
+                    .split_once("</nav>")
+                    .unwrap()
+                    .0
+            };
+            let header = nav("Main");
+            let footer = nav("Footer");
+            assert_eq!(header.contains(">Editor</a>"), signed_in, "{path}");
+            assert_eq!(header.contains(">Admin</a>"), signed_in, "{path}");
+            assert_eq!(header.contains("href=\"/editor\""), signed_in, "{path}");
+            assert_eq!(header.contains("href=\"/admin\""), signed_in, "{path}");
+            assert!(!header.contains(">Panel</a>"), "{path}");
+            assert_eq!(footer.contains(">Panel</a>"), !signed_in, "{path}");
+            assert_eq!(footer.contains("href=\"/editor\""), !signed_in, "{path}");
+            assert!(
+                !footer.contains(">Editor</a>") && !footer.contains("href=\"/admin\""),
+                "{path}"
+            );
+        }
+        let archive = props(get(&app, "/blog", cookies, MEDIA).await).await;
+        assert_eq!(archive["signedIn"], signed_in);
+    }
+
+    let logout = submit(&app, "/api/editor/logout", &auth, &[("csrf", csrf)]).await;
+    assert_eq!(logout.status(), StatusCode::SEE_OTHER);
+    let home = props(get(&app, "/", &auth, MEDIA).await).await;
+    assert_eq!(home["signedIn"], false);
+}

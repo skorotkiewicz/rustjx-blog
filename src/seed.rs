@@ -1,30 +1,52 @@
-use rusqlite::{Connection, params};
+use std::io;
 
-pub fn once(db: &mut Connection) -> rusqlite::Result<()> {
-    let tx = db.transaction()?;
-    if tx.execute(
-        "INSERT OR IGNORE INTO settings VALUES ('demo_seeded', '1')",
-        [],
-    )? == 1
-    {
-        for (slug, title, excerpt, body, topic, day) in NOTES {
-            tx.execute(
-                "INSERT INTO topics(name) VALUES (?1) ON CONFLICT(name) DO NOTHING",
-                [topic],
-            )?;
-            tx.execute("INSERT INTO posts(slug,title,excerpt,body,author,topic,published_at) VALUES (?1,?2,?3,?4,'Ellis Reed',?5,?6)",
-                params![slug, title, excerpt, body, topic, format!("{day}T12:00:00Z")])?;
+use crate::{
+    settings::Settings,
+    storage::{Metadata, Post, Store, StoredComment, Threads},
+};
+
+pub const FEATURE: &str = "the-quiet-work-of-paying-attention";
+
+pub fn once(store: &Store, settings: &mut Settings) -> io::Result<()> {
+    for (slug, title, excerpt, body, topic, day) in NOTES {
+        if !store.available(slug)? {
+            continue;
         }
-        tx.execute("INSERT INTO comments(post_id,author,body,created_at)
-            SELECT id,'Sam Rivera','I tried this on my walk home today. Turns out there is a fig tree on a street I have walked down for six years. Thanks for the reminder.','2026-06-08T12:00:00Z'
-            FROM posts WHERE slug='the-quiet-work-of-paying-attention'", [])?;
+        if settings.topic(topic).is_none() {
+            settings.topics.push(topic.into());
+        }
+        settings.last_post_id += 1;
+        let post = Post {
+            meta: Metadata {
+                id: settings.last_post_id,
+                title: title.into(),
+                excerpt: excerpt.into(),
+                author: "Ellis Reed".into(),
+                topic: topic.into(),
+                date: format!("{day}T12:00:00Z"),
+            },
+            body: body.into(),
+        };
+        let mut threads = Threads::default();
+        if slug == FEATURE {
+            settings.last_comment_id += 1;
+            threads.comments.push(StoredComment {
+                id: settings.last_comment_id,
+                author: "Sam Rivera".into(),
+                body: "I tried this on my walk home today. Turns out there is a fig tree on a street I have walked down for six years. Thanks for the reminder.".into(),
+                created_at: "2026-06-08T12:00:00Z".into(),
+                ..Default::default()
+            });
+        }
+        store.create(slug, &post, &threads)?;
     }
-    tx.commit()
+    settings.demo_seeded = true;
+    Ok(())
 }
 
 const NOTES: [(&str, &str, &str, &str, &str, &str); 7] = [
     (
-        "the-quiet-work-of-paying-attention",
+        FEATURE,
         "The quiet work of paying attention",
         "On taking the long way home, noticing what changes, and making a little more room for the ordinary.",
         "Last winter I started taking the longer route home. It adds eleven minutes and passes a vacant lot with a crow that seems to be in charge of the place. I used to spend those minutes on my phone. Now I can tell you exactly when the brambles started running over the fence.\n\n## The things that repeat\n\nNoticing is different from looking for something. When I look for a thing, the world becomes a series of obstacles between me and it. When I notice, I don’t know what counts yet. A dog scratches at a door. Someone has painted one pane of glass blue. The lamplighter has been replaced by a timer that comes on a little too early.\n\nPart of the work is going back. One walk tells you what a place looks like. The fiftieth shows you how slowly some things change and how quickly others do. The vacant lot is mostly bare in February. By May you can barely see the soil.\n\n## Leave a little room\n\nA friend who keeps a garden told me she takes notes after it rains, because that’s when she can see where the water actually goes. She doesn’t plan the whole garden around her notes. She just knows where not to put the rosemary.\n\nI like that scale of observation. A small thing can be useful without becoming a lesson for everything. Sometimes what you notice on the walk home is simply that the crow has company. That’s enough to make it worth taking the long way tomorrow.",

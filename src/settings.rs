@@ -1,7 +1,42 @@
-use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use std::io;
 
-use crate::posts;
+use crate::{posts, storage::Store};
+
+// Unlike Site, this file also holds private editor and storage state.
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub site: Site,
+    pub default_author: String,
+    pub topics: Vec<String>,
+    pub featured_slug: Option<String>,
+    pub last_post_id: i64,
+    pub last_comment_id: i64,
+    pub demo_seeded: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            site: Site::default(),
+            default_author: String::new(),
+            topics: ["Craft", "Culture", "Life", "Technology"]
+                .map(String::from)
+                .into(),
+            featured_slug: None,
+            last_post_id: 0,
+            last_comment_id: 0,
+            demo_seeded: false,
+        }
+    }
+}
+
+impl Settings {
+    pub fn topic(&self, name: &str) -> Option<&String> {
+        self.topics.iter().find(|t| t.eq_ignore_ascii_case(name))
+    }
+}
 
 // Only public settings belong here: these are also sent to the React pages.
 #[derive(Serialize, Deserialize)]
@@ -57,7 +92,7 @@ impl Default for Site {
                 discussion_label: "In the margins".into(),
                 discussion_heading: default_discussion_heading(),
                 comment_prompt: "What did this note bring to mind?".into(),
-                footer: "Built with RustJX and SQLite.".into(),
+                footer: "Built with RustJX.".into(),
                 accent: "blue".into(),
             },
             notes_per_page: 9,
@@ -71,41 +106,17 @@ impl Default for Site {
 }
 
 impl Site {
-    pub fn load(db: &Connection) -> rusqlite::Result<Self> {
-        let value: Option<String> = db
-            .query_row("SELECT value FROM settings WHERE key='site'", [], |row| {
-                row.get(0)
-            })
-            .optional()?;
-        let Some(value) = value else {
-            return Ok(Self::default());
-        };
-        let site: Self = serde_json::from_str(&value).map_err(|err| {
-            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(err))
-        })?;
-        if !site.valid_limits() {
-            return Err(rusqlite::Error::InvalidQuery);
-        }
-        Ok(site)
-    }
-
-    fn valid_limits(&self) -> bool {
+    pub fn valid_limits(&self) -> bool {
         (1..=50).contains(&self.notes_per_page)
             && (1..=50).contains(&self.threads_per_page)
             && (0..=posts::MAX_REPLY_DEPTH).contains(&self.reply_depth)
     }
 
-    pub fn save(&self, db: &Connection, author: &str) -> rusqlite::Result<()> {
-        let value = serde_json::to_string(self)
-            .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
-        let tx = db.unchecked_transaction()?;
-        tx.execute(
-            "INSERT INTO settings(key,value) VALUES ('site',?1)
-                    ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            [value],
-        )?;
-        posts::remember_author(&tx, author)?;
-        tx.commit()
+    pub fn save(self, store: &Store, author: String) -> io::Result<()> {
+        let mut settings = store.settings()?;
+        settings.site = self;
+        settings.default_author = author;
+        store.save_settings(&settings)
     }
 }
 

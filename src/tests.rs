@@ -7,7 +7,7 @@ use axum::{
 use serde_json::Value;
 use tower::ServiceExt;
 
-use crate::{Blog, router};
+use crate::{Blog, router, storage::Store};
 
 const MEDIA: &str = "application/vnd.rustjx.page+json";
 const FEATURE: &str = "/blog/the-quiet-work-of-paying-attention";
@@ -71,9 +71,9 @@ async fn props(response: Response) -> Value {
 #[tokio::test]
 async fn journal_reader_and_editor_workflows() {
     let folder = tempfile::tempdir().unwrap();
-    let db_path = folder.path().join("blog.sqlite3");
+    let path = folder.path();
     let app = router(
-        Blog::new(Blog::open(&db_path, true).unwrap(), Some(PASSWORD), false),
+        Blog::new(Store::open(path, true).unwrap(), Some(PASSWORD), false),
         "http://127.0.0.1:8080".parse().unwrap(),
     )
     .unwrap();
@@ -544,19 +544,14 @@ async fn journal_reader_and_editor_workflows() {
     );
 
     drop(app);
-    let db = Blog::open(&db_path, true).unwrap();
-    assert!(
-        crate::posts::topics(&db)
-            .unwrap()
-            .iter()
-            .any(|name| name == "Rust & Tools")
-    );
-    assert_eq!(crate::posts::featured_slug(&db).unwrap(), None);
-    let remaining =
-        crate::posts::archive(&db, Default::default(), false, &Default::default()).unwrap();
+    let store = Store::open(path, true).unwrap();
+    let settings = store.settings().unwrap();
+    assert!(settings.topics.iter().any(|name| name == "Rust & Tools"));
+    assert_eq!(settings.featured_slug, None);
+    let remaining = crate::posts::archive(&store, Default::default(), false, &settings).unwrap();
     assert_eq!(remaining.count, 8);
     let discussion = crate::posts::discussion(
-        &db,
+        &store,
         FEATURE.trim_start_matches("/blog/"),
         viewer.split_once('=').unwrap().1,
         None,
@@ -567,123 +562,113 @@ async fn journal_reader_and_editor_workflows() {
     .unwrap();
     assert_eq!(discussion.article.vote, 1);
     assert_eq!(discussion.article.card.author, "Ellis Reed");
-    assert_eq!(crate::posts::default_author(&db).unwrap(), "Alex Writer");
+    assert_eq!(settings.default_author, "Alex Writer");
     assert_eq!(discussion.comments.len(), 1);
-    assert_eq!(
-        db.query_row("SELECT count(*) FROM comment_votes", [], |r| r
-            .get::<_, i64>(0))
-            .unwrap(),
-        0
-    );
+    let threads = store.threads(FEATURE.trim_start_matches("/blog/")).unwrap();
+    assert_eq!(threads.comments.len(), 1);
+    assert!(threads.comments[0].votes.is_empty());
 }
 
 #[test]
-fn legacy_database_preserves_post_ids_and_discussions() {
+fn markdown_and_thread_files_round_trip_independently() {
+    use crate::posts::{self, CommentWrite};
+    use std::fs;
+
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("legacy.sqlite3");
-    let db = rusqlite::Connection::open(&path).unwrap();
-    let schema = include_str!("schema.sql");
-    let legacy = schema[schema.find("CREATE TABLE IF NOT EXISTS posts").unwrap()..].replace(
-        "topic TEXT NOT NULL REFERENCES topics(name) COLLATE NOCASE,",
-        "topic TEXT NOT NULL CHECK (topic IN ('Life', 'Craft', 'Culture', 'Technology')), art INTEGER NOT NULL CHECK (art BETWEEN 0 AND 6),",
-    ).replace(
-        ",\n    parent_id INTEGER REFERENCES comments(id) ON DELETE CASCADE,\n    deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))",
-        "",
-    );
-    db.execute_batch(&legacy).unwrap();
-    db.execute_batch("INSERT INTO posts(id,slug,title,excerpt,body,author,topic,art,published_at)
-            VALUES (11,'old-post','Old title','Old summary','Old body','Reader','Culture',3,'2025-01-02T03:04:05Z'),
-                   (100,'deleted','Deleted','Old summary','Old body','Reader','Culture',3,'2025-01-02T03:04:05Z');
-        DELETE FROM posts WHERE id=100;
-        INSERT INTO comments(id,post_id,author,body) VALUES (19,11,'Commenter','Still here');
-        INSERT INTO post_votes VALUES (11,'visitor',1);
-        INSERT INTO comment_votes VALUES (19,'visitor',-1);").unwrap();
-    drop(db);
-    let db = Blog::open(&path, false).unwrap();
-    let legacy_columns = db
-        .query_row(
-            "SELECT count(*) FROM pragma_table_info('posts') WHERE name='art'",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .unwrap();
-    assert_eq!(legacy_columns, 0);
-    let discussion =
-        crate::posts::discussion(&db, "old-post", "visitor", None, None, &Default::default())
-            .unwrap()
-            .unwrap();
-    assert_eq!(discussion.article.card.topic, "Culture");
-    assert_eq!(discussion.article.card.published_at, "2025-01-02T03:04:05Z");
-    assert_eq!(discussion.article.vote, 1);
-    assert_eq!(discussion.comments[0].id, 19);
-    assert_eq!(discussion.comments[0].vote, -1);
-    assert_eq!(discussion.comments[0].body, "Still here");
-    assert!(discussion.comments[0].can_reply);
-    assert!(discussion.comments[0].replies.is_empty());
-    assert!(matches!(
-        crate::posts::comment(&db, "old-post", "Reader", "Reply after upgrade", Some(19)).unwrap(),
-        crate::posts::CommentWrite::Created(_)
-    ));
-    assert!(crate::posts::add_topic(&db, "Rust").unwrap());
-    db.execute("INSERT INTO posts(slug,title,excerpt,body,author,topic) VALUES ('new','New','Summary','Body','Author','Rust')", []).unwrap();
-    assert_eq!(db.last_insert_rowid(), 101);
-    db.execute("DELETE FROM posts WHERE id=11", []).unwrap();
-    for table in ["comments", "post_votes", "comment_votes"] {
-        assert_eq!(
-            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row
-                .get::<_, i64>(0))
-                .unwrap(),
-            0
-        );
-    }
-    drop(db);
-    let db = Blog::open(&path, false).unwrap();
-    assert_eq!(
-        crate::posts::topic_name(&db, "rust").unwrap().as_deref(),
-        Some("Rust")
-    );
+    let path = folder.path();
+    let store = Store::open(path, false).unwrap();
+    let title = "Life: #1 & \"work\"";
+    let excerpt = "First line\n---\nSecond: line";
+    let body = "# A heading\n\n---\n\nText with **emphasis**.";
+    let form = posts::PostForm {
+        title: title.into(),
+        excerpt: excerpt.into(),
+        author: "May".into(),
+        body: body.into(),
+        topic: "Life".into(),
+        csrf: String::new(),
+    };
+    let slug = posts::save(&store, None, form).unwrap().unwrap();
+    let md = path.join(format!("posts/{slug}.md"));
+    let json = path.join(format!("comments/{slug}.json"));
+    let text = fs::read_to_string(&md).unwrap();
+    assert!(text.starts_with("---\n") && text.ends_with(body));
+    assert!(text.contains("date:") && text.contains("topic: Life"));
+    assert!(json.is_file());
+    let article = posts::article(&store, &slug, "").unwrap().unwrap();
+    assert_eq!(article.card.title, title);
+    assert_eq!(article.card.excerpt, excerpt);
+    assert_eq!(article.body, body);
+    let CommentWrite::Created(id) = posts::comment(&store, &slug, "A", "Parent", None).unwrap()
+    else {
+        panic!()
+    };
+    let CommentWrite::Created(reply) =
+        posts::comment(&store, &slug, "B", "Child", Some(id)).unwrap()
+    else {
+        panic!()
+    };
+    assert!(posts::vote(&store, &slug, Some(reply), "visitor", 1).unwrap());
+    assert_eq!(fs::read_to_string(&md).unwrap(), text);
+    let threads: Value = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
+    assert_eq!(threads["comments"][0]["replies"][0]["votes"]["visitor"], 1);
+    let settings: Value =
+        serde_json::from_slice(&fs::read(path.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(settings["default_author"], "May");
+    fs::write(&md, text.replace("A heading", "Updated outside the editor")).unwrap();
+    let store = Store::open(path, false).unwrap();
+    let article = posts::article(&store, &slug, "").unwrap().unwrap();
+    assert!(article.body.contains("Updated outside the editor"));
+    assert_eq!(article.card.comment_count, 2);
+    assert!(posts::remove_comment(&store, &slug, id).unwrap());
+    assert!(posts::remove_comment(&store, &slug, reply).unwrap());
+    assert!(store.threads(&slug).unwrap().comments.is_empty());
+    assert!(!posts::remove_post(&store, &format!("../posts/{slug}")).unwrap());
+    assert!(posts::remove_post(&store, &slug).unwrap());
+    assert!(!md.exists() && !json.exists());
 }
 
 #[test]
 fn removed_default_topics_do_not_reappear_on_restart() {
-    use crate::posts::{TopicRemoval, remove_topic, topics};
+    use crate::posts::{TopicRemoval, remove_topic};
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("topics.sqlite3");
-    let db = Blog::open(&path, false).unwrap();
+    let path = folder.path();
+    let store = Store::open(path, false).unwrap();
     for name in ["Life", "Craft", "Culture"] {
         assert!(matches!(
-            remove_topic(&db, name).unwrap(),
+            remove_topic(&store, name).unwrap(),
             TopicRemoval::Removed
         ));
     }
     assert!(matches!(
-        remove_topic(&db, "Technology").unwrap(),
+        remove_topic(&store, "Technology").unwrap(),
         TopicRemoval::Last
     ));
-    drop(db);
-    let db = Blog::open(&path, false).unwrap();
-    assert_eq!(topics(&db).unwrap(), ["Technology"]);
+    drop(store);
+    let store = Store::open(path, false).unwrap();
+    assert_eq!(store.settings().unwrap().topics, ["Technology"]);
 }
 
 #[tokio::test]
 async fn replies_keep_their_thread_page_and_survive_parent_moderation() {
     use crate::posts::{CommentWrite, comment};
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("threaded.sqlite3");
-    let db = Blog::open(&path, true).unwrap();
+    let path = folder.path();
+    let store = Store::open(path, true).unwrap();
     let slug = OTHER.trim_start_matches("/blog/");
-    let CommentWrite::Created(root) = comment(&db, slug, "Root author", "Root body", None).unwrap()
+    let CommentWrite::Created(root) =
+        comment(&store, slug, "Root author", "Root body", None).unwrap()
     else {
         panic!("expected root")
     };
     for _ in 0..30 {
         assert!(matches!(
-            comment(&db, slug, "Another reader", "Newer thread", None).unwrap(),
+            comment(&store, slug, "Another reader", "Newer thread", None).unwrap(),
             CommentWrite::Created(_)
         ));
     }
     let app = router(
-        Blog::new(db, Some(PASSWORD), false),
+        Blog::new(store, Some(PASSWORD), false),
         "http://127.0.0.1:8080".parse().unwrap(),
     )
     .unwrap();
@@ -798,9 +783,9 @@ async fn replies_keep_their_thread_page_and_survive_parent_moderation() {
         StatusCode::NOT_FOUND
     );
     drop(app);
-    let db = Blog::open(&path, true).unwrap();
+    let store = Store::open(path, true).unwrap();
     let persisted = crate::posts::discussion(
-        &db,
+        &store,
         slug,
         viewer.split_once('=').unwrap().1,
         None,
@@ -825,19 +810,16 @@ async fn replies_keep_their_thread_page_and_survive_parent_moderation() {
         leaf = next;
     }
     assert!(!leaf.can_reply);
-    assert!(crate::posts::remove_post(&db, slug).unwrap());
-    assert_eq!(
-        db.query_row("SELECT count(*) FROM comment_votes", [], |r| r
-            .get::<_, i64>(0))
-            .unwrap(),
-        0
-    );
+    assert!(crate::posts::remove_post(&store, slug).unwrap());
+    assert!(!path.join(format!("comments/{slug}.json")).exists());
+    assert!(!path.join(format!("posts/{slug}.md")).exists());
 }
 
 #[test]
 fn post_slugs_transliterate_prevent_collisions_and_keep_existing_urls() {
     use crate::posts::{PostForm, save};
-    let db = Blog::open(std::path::Path::new(":memory:"), false).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let store = Store::open(folder.path(), false).unwrap();
     let form = |title: &str| PostForm {
         csrf: String::new(),
         title: title.into(),
@@ -854,19 +836,19 @@ fn post_slugs_transliterate_prevent_collisions_and_keep_existing_urls() {
         ("???", "note-2"),
     ] {
         assert_eq!(
-            save(&db, None, form(title)).unwrap().as_deref(),
+            save(&store, None, form(title)).unwrap().as_deref(),
             Some(expected)
         );
     }
     let long = "x".repeat(71);
     assert_eq!(
-        save(&db, None, form(&format!("{long} rest")))
+        save(&store, None, form(&format!("{long} rest")))
             .unwrap()
             .as_deref(),
         Some(long.as_str())
     );
     assert_eq!(
-        save(&db, Some("ascl".into()), form("New title"))
+        save(&store, Some("ascl".into()), form("New title"))
             .unwrap()
             .as_deref(),
         Some("ascl")
@@ -876,10 +858,10 @@ fn post_slugs_transliterate_prevent_collisions_and_keep_existing_urls() {
 #[tokio::test]
 async fn admin_settings_are_protected_persistent_and_applied_to_readers() {
     let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("blog.sqlite3");
+    let path = folder.path();
     let start = || {
         router(
-            Blog::new(Blog::open(&path, true).unwrap(), Some(PASSWORD), false),
+            Blog::new(Store::open(path, true).unwrap(), Some(PASSWORD), false),
             "http://127.0.0.1:8080".parse().unwrap(),
         )
         .unwrap()
@@ -1036,4 +1018,40 @@ async fn admin_settings_are_protected_persistent_and_applied_to_readers() {
         .status(),
         StatusCode::FORBIDDEN
     );
+}
+
+#[test]
+fn handwritten_notes_support_search_votes_and_sorting() {
+    use crate::posts::{self, ArchiveQuery};
+    use std::fs;
+
+    let folder = tempfile::tempdir().unwrap();
+    let store = Store::open(folder.path(), false).unwrap();
+    for (slug, date) in [("first", "2026-03-01"), ("second", "2026-04-02")] {
+        fs::write(
+            folder.path().join(format!("posts/{slug}.md")),
+            format!("---\ntitle: {slug}\ndate: {date}T12:00:00Z\ntopic: Life\nauthor: Ellis\n---\nA **morning** walk."),
+        ).unwrap();
+    }
+    let settings = store.settings().unwrap();
+    let query = ArchiveQuery {
+        q: "MORNING".into(),
+        ..Default::default()
+    };
+    let latest = posts::archive(&store, query, false, &settings).unwrap();
+    assert_eq!(latest.count, 2);
+    assert_eq!(latest.notes[0].slug, "second");
+    assert_eq!(latest.notes[0].published_at, "2026-04-02T12:00:00Z");
+    assert!(posts::vote(&store, "first", None, "reader", 1).unwrap());
+    let query = ArchiveQuery {
+        sort: "top".into(),
+        ..Default::default()
+    };
+    let top = posts::archive(&store, query, false, &settings).unwrap();
+    assert_eq!(top.notes[0].slug, "first");
+    assert_eq!(top.notes[0].score, 1);
+    let json = folder.path().join("comments/first.json");
+    fs::write(&json, "invalid JSON").unwrap();
+    assert!(posts::vote(&store, "first", None, "reader", -1).is_err());
+    assert_eq!(fs::read_to_string(json).unwrap(), "invalid JSON");
 }

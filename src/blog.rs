@@ -5,7 +5,6 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     routing::post,
 };
-use rusqlite::Connection;
 use rustjx::{App, Metadata, Page};
 use serde::Deserialize;
 use serde_json::json;
@@ -13,7 +12,6 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     io,
-    path::Path as FilePath,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -23,8 +21,8 @@ use uuid::Uuid;
 
 use crate::{
     posts::{self, ArchiveQuery, PostForm},
-    seed,
-    settings::{SettingsForm, Site},
+    settings::SettingsForm,
+    storage::Store,
 };
 
 const YEAR: u64 = 365 * 24 * 60 * 60;
@@ -35,7 +33,7 @@ const NO_STORE: HeaderValue = HeaderValue::from_static("private, no-store");
 pub struct Blog(Arc<Inner>);
 
 struct Inner {
-    db: Mutex<Connection>,
+    store: Store,
     gate: Arc<Semaphore>,
     password: Option<[u8; 32]>,
     editor: Mutex<EditorSessions>,
@@ -80,23 +78,9 @@ impl Error {
 type Result<T> = std::result::Result<T, Error>;
 
 impl Blog {
-    pub fn open(path: &FilePath, with_seed: bool) -> io::Result<Connection> {
-        let mut db = Connection::open(path).map_err(io::Error::other)?;
-        db.busy_timeout(Duration::from_secs(3))
-            .map_err(io::Error::other)?;
-        db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;")
-            .map_err(io::Error::other)?;
-        posts::prepare(&mut db).map_err(io::Error::other)?;
-        if with_seed {
-            seed::once(&mut db).map_err(io::Error::other)?;
-        }
-        posts::initialize_feature(&db).map_err(io::Error::other)?;
-        Ok(db)
-    }
-
-    pub fn new(db: Connection, password: Option<&str>, secure: bool) -> Self {
+    pub fn new(store: Store, password: Option<&str>, secure: bool) -> Self {
         Self(Arc::new(Inner {
-            db: Mutex::new(db),
+            store,
             gate: Arc::new(Semaphore::new(1)),
             password: password.map(digest),
             editor: Mutex::default(),
@@ -104,9 +88,9 @@ impl Blog {
         }))
     }
 
-    async fn db<T: Send + 'static>(
+    async fn with_store<T: Send + 'static>(
         &self,
-        work: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
+        work: impl FnOnce(&Store) -> io::Result<T> + Send + 'static,
     ) -> Result<T> {
         let blog = self.clone();
         let permit =
@@ -121,12 +105,8 @@ impl Blog {
                 .map_err(Error::internal)?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let conn = blog
-                .0
-                .db
-                .lock()
-                .map_err(|_| Error::internal("database mutex poisoned"))?;
-            work(&conn).map_err(Error::internal)
+            // Keep the permit for the entire read/modify/write, even if the request is cancelled.
+            work(&blog.0.store).map_err(Error::internal)
         })
         .await
         .map_err(Error::internal)?
@@ -287,13 +267,10 @@ pub fn mount(app: App) -> App {
 
 pub async fn archive(page: Page, blog: Blog, query: ArchiveQuery, home: bool) -> Result<Response> {
     let (archive, topics, site) = blog
-        .db(move |db| {
-            let site = Site::load(db)?;
-            Ok((
-                posts::archive(db, query, home, &site)?,
-                posts::topics(db)?,
-                site,
-            ))
+        .with_store(move |store| {
+            let settings = store.settings()?;
+            let archive = posts::archive(store, query, home, &settings)?;
+            Ok((archive, settings.topics, settings.site))
         })
         .await?;
     let brand = &site.branding;
@@ -337,10 +314,10 @@ pub async fn article(
     let csrf = csrf_token(&visitor);
     let fresh_cookie = fresh.then(|| visitor.clone());
     let (Some(mut discussion), site) = blog
-        .db(move |db| {
-            let site = Site::load(db)?;
+        .with_store(move |store| {
+            let site = store.settings()?.site;
             Ok((
-                posts::discussion(db, &slug, &visitor, query.comments, query.focus, &site)?,
+                posts::discussion(store, &slug, &visitor, query.comments, query.focus, &site)?,
                 site,
             ))
         })
@@ -395,37 +372,38 @@ pub async fn editor(
     let signed_in = blog.is_editor(&headers);
     let (visitor, fresh) = blog.visitor(&headers);
     let selected = match query.post {
-        Some(slug) if signed_in => match blog.db(move |db| posts::article(db, &slug, "")).await? {
+        Some(slug) if signed_in => match blog
+            .with_store(move |store| posts::article(store, &slug, ""))
+            .await?
+        {
             Some(post) => Some(post),
             None => return Ok(page.cache_control(NO_STORE).not_found().await),
         },
         _ => None,
     };
     let list_posts = signed_in && selected.is_none();
-    let (site, archive) = blog
-        .db(move |db| {
-            let site = Site::load(db)?;
+    let (settings, archive) = blog
+        .with_store(move |store| {
+            let settings = store.settings()?;
             let archive = if list_posts {
                 let query = ArchiveQuery {
                     page: query.page,
                     ..Default::default()
                 };
-                Some(posts::archive(db, query, false, &site)?)
+                Some(posts::archive(store, query, false, &settings)?)
             } else {
                 None
             };
-            Ok((site, archive))
+            Ok((settings, archive))
         })
         .await?;
+    let site = settings.site;
     let (topics, featured_slug, default_author) = if signed_in {
-        blog.db(|db| {
-            Ok((
-                posts::topics(db)?,
-                posts::featured_slug(db)?,
-                posts::default_author(db)?,
-            ))
-        })
-        .await?
+        (
+            settings.topics,
+            settings.featured_slug,
+            settings.default_author,
+        )
     } else {
         (Vec::new(), None, String::new())
     };
@@ -471,15 +449,17 @@ pub async fn admin(
     let signed_in = blog.is_editor(&headers);
     let (visitor, fresh) = blog.visitor(&headers);
     let (site, author, topics) = blog
-        .db(move |db| {
+        .with_store(move |store| {
+            let settings = store.settings()?;
+            let topics = if signed_in {
+                posts::topic_usage(store, settings.topics)?
+            } else {
+                Vec::new()
+            };
             Ok((
-                Site::load(db)?,
-                signed_in.then(|| posts::default_author(db)).transpose()?,
-                if signed_in {
-                    posts::topic_usage(db)?
-                } else {
-                    Vec::new()
-                },
+                settings.site,
+                signed_in.then_some(settings.default_author),
+                topics,
             ))
         })
         .await?;
@@ -525,7 +505,8 @@ async fn save_settings(
 ) -> Result<Response> {
     blog.require_editor(&headers, &form.csrf)?;
     let (site, author) = form.validate().map_err(Error::bad)?;
-    blog.db(move |db| site.save(db, &author)).await?;
+    blog.with_store(move |store| site.save(store, author))
+        .await?;
     Ok(redirect("/admin?notice=saved"))
 }
 
@@ -559,7 +540,15 @@ async fn add_comment(
     }
     let key = slug.clone();
     let created = blog
-        .db(move |db| posts::comment(db, &key, form.author.trim(), form.body.trim(), form.parent))
+        .with_store(move |store| {
+            posts::comment(
+                store,
+                &key,
+                form.author.trim(),
+                form.body.trim(),
+                form.parent,
+            )
+        })
         .await?;
     let id = match created {
         posts::CommentWrite::Created(id) => id,
@@ -603,8 +592,8 @@ async fn vote(
     }
     let key = slug.clone();
     let found = blog
-        .db(move |db| {
-            let site = Site::load(db)?;
+        .with_store(move |store| {
+            let site = store.settings()?.site;
             let enabled = if form.comment.is_some() {
                 site.comment_votes
             } else {
@@ -614,7 +603,7 @@ async fn vote(
                 return Ok(Err(Error(StatusCode::FORBIDDEN, "Voting is disabled.")));
             }
             Ok(Ok(posts::vote(
-                db,
+                store,
                 &key,
                 form.comment,
                 &visitor,
@@ -771,14 +760,14 @@ async fn save(
         "published"
     };
     let slug = blog
-        .db(move |db| {
-            let Some(topic) = posts::topic_name(db, form.topic.trim())? else {
+        .with_store(move |store| {
+            let Some(topic) = store.settings()?.topic(form.topic.trim()).cloned() else {
                 return Ok(Err(Error::bad(
                     "Select an existing topic or add one in Admin → Topics first.",
                 )));
             };
             form.topic = topic;
-            Ok(posts::save(db, existing, form)?.ok_or_else(Error::missing))
+            Ok(posts::save(store, existing, form)?.ok_or_else(Error::missing))
         })
         .await??;
     Ok(redirect(&format!("/blog/{slug}?notice={notice}")))
@@ -802,7 +791,7 @@ async fn add_topic(
         ));
     }
     let created = blog
-        .db(move |db| posts::add_topic(db, form.name.trim()))
+        .with_store(move |store| posts::add_topic(store, form.name.trim()))
         .await?;
     Ok(redirect(if created {
         "/admin?notice=topic-added#topics"
@@ -818,7 +807,7 @@ async fn remove_topic(
 ) -> Result<Response> {
     blog.require_editor(&headers, &form.csrf)?;
     let result = blog
-        .db(move |db| posts::remove_topic(db, form.name.trim()))
+        .with_store(move |store| posts::remove_topic(store, form.name.trim()))
         .await?;
     let notice = match result {
         posts::TopicRemoval::Removed => "topic-removed",
@@ -844,7 +833,7 @@ async fn set_featured(
     blog.require_editor(&headers, &form.csrf)?;
     let key = slug.clone();
     if !blog
-        .db(move |db| posts::set_featured(db, &key, form.featured))
+        .with_store(move |store| posts::set_featured(store, &key, form.featured))
         .await?
     {
         return Err(Error::missing());
@@ -864,7 +853,10 @@ async fn delete_post(
     Form(form): Form<Protected>,
 ) -> Result<Response> {
     blog.require_editor(&headers, &form.csrf)?;
-    if !blog.db(move |db| posts::remove_post(db, &slug)).await? {
+    if !blog
+        .with_store(move |store| posts::remove_post(store, &slug))
+        .await?
+    {
         return Err(Error::missing());
     }
     Ok(redirect("/editor?notice=deleted"))
@@ -885,7 +877,7 @@ async fn delete_comment(
     blog.require_editor(&headers, &form.csrf)?;
     let key = slug.clone();
     if !blog
-        .db(move |db| posts::remove_comment(db, &key, id))
+        .with_store(move |store| posts::remove_comment(store, &key, id))
         .await?
     {
         return Err(Error::missing());

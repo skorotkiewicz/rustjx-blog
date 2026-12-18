@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 620 500" fill="none" stroke="#21211d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+  <title>Markdown files in an orange folder on a stack of three servers</title>
+  <defs>
+    <pattern id="mesh" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(31)">
+      <path d="M0 0v4" stroke-width="1.3" stroke="#656255"/>
+    </pattern>
+    <pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r=".82" fill="#26231f" stroke="none"/>
+    </pattern>
+    <linearGradient id="folder" x2="0.24" y2="1">
+      <stop stop-color="#ff7639"/><stop offset="1" stop-color="#ff5219"/>
+    </linearGradient>
+    <path id="plus" d="M-5 0H5M0-5V5" stroke-width="1.6"/>
+    <g id="endpoint" stroke-width="1.8"><circle r="5" fill="#fffdf5"/><circle r="2" stroke="none" fill="#ff5a20"/></g>
+    <g id="vents" stroke-width="3.3">
+      <path d="M0 0v15M6 0v15M12 0v15M18 0v15M24 0v15M30 0v15M36 0v15M42 0v15M48 0v15M54 0v15M60 0v15M66 0v15M72 0v15M78 0v15M84 0v15"/>
+    </g>
+    <g id="lights" stroke-width="1.8">
+      <circle r="5" fill="#ff642b"/><circle cx="17" r="5" fill="#ff642b"/><circle cx="34" r="5" fill="#f2f0e5"/>
+    </g>
+    <g id="unit">
+      <!-- White enamel lid, recessed front and shaded right panel. -->
+      <path d="M114 222Q114 215 121 211L264 129Q270 125 279 128L519 205Q527 208 527 215V246Q527 253 519 258L378 339Q370 344 361 341L122 264Q114 261 114 254Z" fill="#f5f3ea"/>
+      <path d="M115 219Q115 215 121 211L264 129Q270 125 279 128L519 205Q532 209 520 216L378 297Q371 301 361 298L122 221Z" fill="#fffef8" stroke="none"/>
+      <path d="M370 300Q374 300 378 297L520 216Q526 212 526 211L527 246Q527 253 519 258L378 339Q374 342 370 342Z" fill="#c7c5b9" stroke="none"/>
+      <path d="M115 218Q116 221 123 223L362 300Q370 303 378 298L520 216Q525 213 526 211M369 302v40" stroke-width="2"/>
+      <path d="M114 222Q114 215 121 211L264 129Q270 125 279 128L519 205Q527 208 527 215V246Q527 253 519 258L378 339Q370 344 361 341L122 264Q114 261 114 254Z"/>
+      <g transform="matrix(1 .322 0 1 136 248)">
+        <rect x="-10" y="-12" width="55" height="24" rx="5" fill="#e2e0d6" stroke-width="1.5"/>
+        <use xlink:href="#lights"/>
+        <use xlink:href="#vents" x="65" y="-7"/>
+        <rect x="173" y="-8" width="39" height="16" rx="3" fill="#23231f" stroke-width="1.5"/>
+        <path d="M181 0h22" stroke="#f8f6ef" stroke-width="2"/>
+      </g>
+      <g transform="matrix(1 -.577 0 1 382 314)">
+        <circle cx="1" cy="2" r="2" stroke-width="1.6"/><circle cx="131" cy="2" r="2" stroke-width="1.6"/>
+        <rect width="100" height="22" x="16" y="-9" fill="url(#mesh)" rx="3" stroke-width="1.8"/>
+      </g>
+    </g>
+    <path id="gap" d="M124 258v15l244 79 149-86v-15l-155 79Z" fill="#252520"/>
+  </defs>
+
+  <!-- Isometric traces on the work surface. -->
+  <g stroke-width="1.5" stroke-dasharray="5 5" stroke="#9b988c">
+    <path d="M49 222 227 279M54 393 199 310M289 467 516 337M530 416 324 350M582 274 440 356"/>
+    <path d="M60 300 226 354M455 205 560 145" stroke="#f5632b"/>
+  </g>
+  <use xlink:href="#endpoint" x="60" y="300"/><use xlink:href="#endpoint" x="560" y="145"/>
+  <use xlink:href="#endpoint" x="54" y="393"/><use xlink:href="#endpoint" x="530" y="416"/>
+  <use xlink:href="#plus" x="94" y="144"/><use xlink:href="#plus" x="516" y="52"/>
+  <use xlink:href="#plus" x="182" y="445"/><use xlink:href="#plus" x="582" y="274"/>
+  <path d="m142 374 246 83 165-96-249-80z" fill="url(#dots)" opacity=".55" stroke="none"/>
+  <path d="m133 365 233 76 147-84v10l-143 83-237-77Z" fill="#252520" transform="translate(0 11)"/>
+  <use xlink:href="#unit" y="108"/>
+  <use xlink:href="#gap" y="54"/>
+  <use xlink:href="#unit" y="54"/>
+  <use xlink:href="#gap"/>
+  <use xlink:href="#unit"/>
+  <path d="m144 215 129-74 224 72-128 73Z" stroke="#79776f" stroke-width="1.2"/>
+  <path d="m190 204 213 69 67-40-218-66Z" fill="#26251f" stroke-width="2"/>
+
+  <!-- Folder back, two sheets and a folded corner. -->
+  <path d="m192 205 24-152q1-8 10-5l70 22q6 2 8 9l4 14 149 49q6 2 4 9l-12 93-47 27Z" fill="#ea4812"/>
+  <path d="m215 206 13-171 177 57-10 159Z" fill="#ecebe2"/>
+  <path d="M244 206 260 11l164 53 24 39-12 149Z" fill="#fffef9"/>
+  <path d="m424 64-3 31 27 8Z" fill="#dcdacf"/>
+  <g transform="matrix(1 .323 -.083 1 279 44)">
+    <rect width="62" height="40" rx="4" stroke-width="3.2"/>
+    <path d="M8 31V9h7l8 10 8-10h7v22h-7V19l-8 10-8-10v12Zm37-22h7v13h6l-9.5 10L39 22h6Z" fill="#22221e" stroke="none"/>
+    <path d="M79 9h43M79 22h57M79 35h34M0 55h135M0 68h101" stroke-width="3.4"/>
+  </g>
+  <path d="m202 206 200 65 47-27 9-64-69 27Z" fill="#bf380b"/>
+  <path d="M194 200 163 88q-2-9 7-6l69 22q6 2 11 8l13 17 106 34q7 2 9 10l26 92q2 8-6 6l-195-63q-7-2-9-8Z" fill="url(#folder)" stroke-width="3.2"/>
+  <path d="m171 90 67 21 21 24 110 35" stroke="#ffaf7a" stroke-width="2"/>
+  <path d="m393 256-94-30 98 37Z" fill="url(#dots)" stroke="none"/>
+  <g transform="matrix(1 .323 .27 1 242 139)" stroke="#22221e" stroke-width="9" stroke-linecap="butt">
+    <path d="m0 1 26 23L0 47m34-1h36"/>
+  </g>
+  <g stroke="#ff5f23" stroke-width="3.5">
+    <path d="M139 57 118 36m35 8-2-21m-23 51-20-4"/>
+  </g>
+</svg>

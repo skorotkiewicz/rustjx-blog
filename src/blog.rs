@@ -395,11 +395,17 @@ pub async fn editor(
     } else {
         None
     };
-    let (topics, featured_slug) = if signed_in {
-        blog.db(|db| Ok((posts::topic_usage(db)?, posts::featured_slug(db)?)))
-            .await?
+    let (topics, featured_slug, default_author) = if signed_in {
+        blog.db(|db| {
+            Ok((
+                posts::topic_usage(db)?,
+                posts::featured_slug(db)?,
+                posts::default_author(db)?,
+            ))
+        })
+        .await?
     } else {
-        (Vec::new(), None)
+        (Vec::new(), None, String::new())
     };
     let topic_notice = match query.notice.as_deref() {
         Some("topic-added") => Some("Topic added. You can now select it when writing a note."),
@@ -427,6 +433,7 @@ pub async fn editor(
             json!({
                 "enabled": enabled, "signedIn": signed_in, "post": selected, "archive": archive,
                 "csrf": csrf_token(&visitor), "topics": topics, "notice": notice, "topicNotice": topic_notice, "featuredSlug": featured_slug,
+                "defaultAuthor": default_author,
             }),
             Metadata {
                 robots: Some("noindex".into()),

@@ -1,8 +1,8 @@
 import { Icon, NoteDate, Pagination, type Archive, type Article } from "../components/common";
 
-type Props = { enabled: boolean; signedIn: boolean; csrf: string; topics: { name: string; notes: number }[]; archive: Archive | null; post: Article | null; notice: string | null; topicNotice: string | null; featuredSlug: string | null };
+type Props = { enabled: boolean; signedIn: boolean; csrf: string; topics: { name: string; notes: number }[]; archive: Archive | null; post: Article | null; notice: string | null; topicNotice: string | null; featuredSlug: string | null; defaultAuthor: string };
 
-export default function Editor({ enabled, signedIn, csrf, topics, archive, post, notice, topicNotice, featuredSlug }: Props) {
+export default function Editor({ enabled, signedIn, csrf, topics, archive, post, notice, topicNotice, featuredSlug, defaultAuthor }: Props) {
   const isFeatured = post !== null && post.slug === featuredSlug;
   return <section className="reading editor-page">
     <header className="editor-header">
@@ -51,7 +51,7 @@ export default function Editor({ enabled, signedIn, csrf, topics, archive, post,
         <label htmlFor="post-title">Title</label><input id="post-title" name="title" defaultValue={post?.title} maxLength={120} required/>
         <label htmlFor="post-excerpt">Summary</label><textarea id="post-excerpt" name="excerpt" defaultValue={post?.excerpt} rows={2} maxLength={320} required/>
         <div className="form-row">
-          <div><label htmlFor="post-author">Author</label><input id="post-author" name="author" defaultValue={post?.author || "Ellis Reed"} maxLength={60} required/></div>
+          <div><label htmlFor="post-author">Author</label><input id="post-author" name="author" defaultValue={post?.author ?? defaultAuthor} placeholder="Your name" maxLength={60} required/></div>
           <div><label htmlFor="post-topic">Topic</label><select id="post-topic" name="topic" defaultValue={post?.topic || topics[0]?.name}>{topics.map(topic => <option key={topic.name} value={topic.name}>{topic.name}</option>)}</select></div>
         </div>
         <label htmlFor="post-body">Body</label>

@@ -230,6 +230,8 @@ async fn journal_reader_and_editor_workflows() {
     .await;
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
     let auth = format!("{viewer}; {}", cookie(&login));
+    let editor = props(get(&app, "/editor", &auth, MEDIA).await).await;
+    assert_eq!(editor["defaultAuthor"], "");
     let topic_form = [("csrf", csrf), ("name", " Rust & Tools ")];
     let topics_url = "/api/editor/topics";
     assert_eq!(
@@ -327,18 +329,23 @@ async fn journal_reader_and_editor_workflows() {
         publish.headers()[header::LOCATION],
         "/blog/test-post?notice=published"
     );
+    let editor = props(get(&app, "/editor", &auth, MEDIA).await).await;
+    assert_eq!(editor["defaultAuthor"], "The editor");
     let in_use = submit(&app, remove_url, &auth, &topic_form).await;
     assert_eq!(
         in_use.headers()[header::LOCATION],
         "/editor?notice=topic-in-use#topics"
     );
-    let duplicate = submit(&app, "/api/editor/publish", &auth, &form).await;
+    let mut second = form;
+    second[3].1 = "  Alex Writer  ";
+    let duplicate = submit(&app, "/api/editor/publish", &auth, &second).await;
     assert_eq!(
         duplicate.headers()[header::LOCATION],
         "/blog/test-post-2?notice=published"
     );
     let mut edit = form;
     edit[0].1 = "Edited post";
+    edit[3].1 = "Updated byline";
     let saved = submit(&app, "/api/editor/posts/test-post/edit", &auth, &edit).await;
     assert_eq!(
         saved.headers()[header::LOCATION],
@@ -346,6 +353,16 @@ async fn journal_reader_and_editor_workflows() {
     );
     let article = props(get(&app, "/blog/test-post", &auth, MEDIA).await).await;
     assert_eq!(article["discussion"]["article"]["title"], "Edited post");
+    assert_eq!(article["discussion"]["article"]["author"], "Updated byline");
+    let editor_page = bytes(get(&app, "/editor", &auth, "text/html").await).await;
+    let editor_page = std::str::from_utf8(&editor_page).unwrap();
+    assert!(!editor_page.contains("/api/editor/default-author"));
+    let author_field = editor_page
+        .split("<input ")
+        .filter_map(|part| part.split_once('>').map(|(tag, _)| tag))
+        .find(|tag| tag.contains("id=\"post-author\""))
+        .unwrap();
+    assert!(author_field.contains("value=\"Alex Writer\""));
     assert_eq!(article["canEdit"], true);
     assert!(article["discussion"]["article"].get("body").is_none());
     let rendered = article["bodyHtml"].as_str().unwrap();
@@ -492,6 +509,8 @@ async fn journal_reader_and_editor_workflows() {
     .unwrap()
     .unwrap();
     assert_eq!(discussion.article.vote, 1);
+    assert_eq!(discussion.article.card.author, "Ellis Reed");
+    assert_eq!(crate::posts::default_author(&db).unwrap(), "Alex Writer");
     assert_eq!(discussion.comments.len(), 1);
     assert_eq!(
         db.query_row("SELECT count(*) FROM comment_votes", [], |r| r

@@ -167,6 +167,26 @@ fn migrate_posts(db: &mut Connection) -> rusqlite::Result<()> {
     migrated
 }
 
+pub fn default_author(db: &Connection) -> rusqlite::Result<String> {
+    Ok(db
+        .query_row(
+            "SELECT value FROM settings WHERE key='default_author'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or_default())
+}
+
+fn remember_author(db: &Connection, author: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO settings(key,value) VALUES ('default_author',?1)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        [author],
+    )?;
+    Ok(())
+}
+
 pub fn topic_name(db: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
     db.query_row("SELECT name FROM topics WHERE name=?1", [name], |row| {
         row.get(0)
@@ -548,14 +568,17 @@ pub fn save(
         db.query_row("UPDATE posts SET title=?1, excerpt=?2, body=?3, author=?4, topic=?5 WHERE slug=?6 RETURNING slug",
             rusqlite::params_from_iter(fields.iter().copied().chain([&slug as &dyn rusqlite::ToSql])), |r| r.get(0)).optional()
     } else {
+        let tx = db.unchecked_transaction()?;
         let base = slug_base(&form.title);
         let mut slug = base.clone();
         let mut suffix = 2;
         loop {
-            let inserted = db.query_row("INSERT INTO posts(title,excerpt,body,author,topic,slug) VALUES (?1,?2,?3,?4,?5,?6)
+            let inserted = tx.query_row("INSERT INTO posts(title,excerpt,body,author,topic,slug) VALUES (?1,?2,?3,?4,?5,?6)
                 ON CONFLICT(slug) DO NOTHING RETURNING slug",
                 rusqlite::params_from_iter(fields.iter().copied().chain([&slug as &dyn rusqlite::ToSql])), |r| r.get(0)).optional()?;
             if inserted.is_some() {
+                remember_author(&tx, form.author.trim())?;
+                tx.commit()?;
                 return Ok(inserted);
             }
             slug = format!("{base}-{suffix}");

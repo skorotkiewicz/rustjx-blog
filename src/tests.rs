@@ -813,3 +813,42 @@ async fn replies_keep_their_thread_page_and_survive_parent_moderation() {
         0
     );
 }
+
+#[test]
+fn post_slugs_transliterate_prevent_collisions_and_keep_existing_urls() {
+    use crate::posts::{PostForm, save};
+    let db = Blog::open(std::path::Path::new(":memory:"), false).unwrap();
+    let form = |title: &str| PostForm {
+        csrf: String::new(),
+        title: title.into(),
+        excerpt: String::new(),
+        body: "A note".into(),
+        author: "Writer".into(),
+        topic: "Life".into(),
+    };
+    for (title, expected) in [
+        ("ąśćł", "ascl"),
+        ("ASCL", "ascl-2"),
+        ("Zażółć gęślą", "zazolc-gesla"),
+        ("!!!", "note"),
+        ("???", "note-2"),
+    ] {
+        assert_eq!(
+            save(&db, None, form(title)).unwrap().as_deref(),
+            Some(expected)
+        );
+    }
+    let long = "x".repeat(71);
+    assert_eq!(
+        save(&db, None, form(&format!("{long} rest")))
+            .unwrap()
+            .as_deref(),
+        Some(long.as_str())
+    );
+    assert_eq!(
+        save(&db, Some("ascl".into()), form("New title"))
+            .unwrap()
+            .as_deref(),
+        Some("ascl")
+    );
+}

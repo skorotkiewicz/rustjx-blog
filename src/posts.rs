@@ -539,12 +539,9 @@ pub fn remove_post(db: &Connection, slug: &str) -> rusqlite::Result<bool> {
 }
 
 fn slug_base(title: &str) -> String {
-    let parts: Vec<_> = title
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|p| !p.is_empty())
-        .collect();
-    let candidate = parts.join("-").to_ascii_lowercase();
-    let candidate = &candidate[..candidate.len().min(72)];
+    // slugify emits ASCII, so the byte limit cannot split a character.
+    let mut candidate = slug::slugify(title);
+    candidate.truncate(72);
     let candidate = candidate.trim_end_matches('-');
     if candidate.is_empty() {
         "note".into()

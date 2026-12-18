@@ -64,6 +64,13 @@ export default function Admin({ site, enabled, signedIn, csrf, defaultAuthor, no
         <section id="appearance">
           <h2>Appearance</h2>
           <Field name="mark" label="Logo text" value={b.mark} max={6} hint="Up to six characters before the site name. Leave blank for no logo."/>
+          <label htmlFor="color_mode">Color mode</label>
+          <select id="color_mode" name="color_mode" defaultValue={site.color_mode} aria-describedby="color-mode-help">
+            <option value="auto">Let readers choose (system by default)</option>
+            <option value="light">Light only</option>
+            <option value="dark">Dark only</option>
+          </select>
+          <p className="field-help" id="color-mode-help">Locking the site to one mode hides the switch without erasing reader preferences.</p>
           <fieldset className="swatches">
             <legend>Accent color</legend>
             {["blue", "green", "plum", "rust"].map(color => <label key={color} data-accent={color}>

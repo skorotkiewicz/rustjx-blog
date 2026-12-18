@@ -897,6 +897,12 @@ async fn admin_settings_are_protected_persistent_and_applied_to_readers() {
             "An independent journal about the things we notice, make, and keep.</textarea>"
         )
     );
+    assert!(panel.contains("name=\"color_mode\""));
+    assert!(panel.contains("class=\"mode-switch\""));
+    assert_eq!(data["site"]["color_mode"], "auto");
+    let reader = format!("{viewer}; margin_theme=light");
+    let preferred = props(get(&app, "/", &reader, MEDIA).await).await;
+    assert_eq!(preferred["readerMode"], "light");
     let url = "/api/admin/settings";
     let mut form = [
         ("csrf", csrf),
@@ -947,6 +953,29 @@ async fn admin_settings_are_protected_persistent_and_applied_to_readers() {
         submit(&app, url, &auth, &form).await.status(),
         StatusCode::SEE_OTHER
     );
+    // A settings form from before color mode was introduced still allows reader choice.
+    let mut form = form.to_vec();
+    form.push(("color_mode", "invalid"));
+    assert!(
+        submit(&app, url, &auth, &form)
+            .await
+            .status()
+            .is_client_error()
+    );
+    assert_eq!(
+        props(get(&app, "/", &reader, MEDIA).await).await["site"]["color_mode"],
+        "auto"
+    );
+    form.last_mut().unwrap().1 = "light";
+    assert_eq!(
+        submit(&app, url, &auth, &form).await.status(),
+        StatusCode::SEE_OTHER
+    );
+    let forced = bytes(get(&app, FEATURE, "margin_theme=dark", "text/html").await).await;
+    let forced = std::str::from_utf8(&forced).unwrap();
+    assert!(forced.contains("data-mode=\"light\""));
+    assert!(!forced.contains("class=\"mode-switch\""));
+    form.last_mut().unwrap().1 = "dark";
     let html = bytes(get(&app, FEATURE, &viewer, "text/html").await).await;
     let html = std::str::from_utf8(&html).unwrap();
     assert!(html.contains("class=\"eyebrow\">Campfire</h2>"));
@@ -964,8 +993,10 @@ async fn admin_settings_are_protected_persistent_and_applied_to_readers() {
 
     let app = start();
     for path in ["/", "/blog", FEATURE, "/editor", "/admin"] {
-        let html = bytes(get(&app, path, &viewer, "text/html").await).await;
+        let html = bytes(get(&app, path, &reader, "text/html").await).await;
         let html = std::str::from_utf8(&html).unwrap();
+        assert!(html.contains("data-mode=\"dark\""));
+        assert!(!html.contains("class=\"mode-switch\""));
         assert!(html.contains("data-accent=\"green\""));
         assert!(html.contains("<p>From the trail</p>"));
         assert!(!html.contains("Margin Notes") && !html.contains("Private byline"));

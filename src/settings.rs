@@ -38,11 +38,21 @@ impl Settings {
     }
 }
 
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorMode {
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
 // Only public settings belong here: these are also sent to the React pages.
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Site {
     pub branding: Branding,
+    pub color_mode: ColorMode,
     pub notes_per_page: i64,
     pub threads_per_page: i64,
     pub reply_depth: i64,
@@ -95,6 +105,7 @@ impl Default for Site {
                 footer: "Built with RustJX.".into(),
                 accent: "blue".into(),
             },
+            color_mode: ColorMode::Auto,
             notes_per_page: 9,
             threads_per_page: 30,
             reply_depth: posts::MAX_REPLY_DEPTH,
@@ -126,6 +137,8 @@ pub struct SettingsForm {
     default_author: String,
     #[serde(flatten)]
     branding: Branding,
+    #[serde(default)]
+    color_mode: ColorMode,
     notes_per_page: i64,
     threads_per_page: i64,
     reply_depth: i64,
@@ -165,6 +178,7 @@ impl SettingsForm {
         }
         let site = Site {
             branding: b,
+            color_mode: self.color_mode,
             notes_per_page: self.notes_per_page,
             threads_per_page: self.threads_per_page,
             reply_depth: self.reply_depth,

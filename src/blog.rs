@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::{
     posts::{self, ArchiveQuery, PostForm},
-    settings::SettingsForm,
+    settings::{ColorMode, SettingsForm},
     storage::Store,
 };
 
@@ -123,16 +123,9 @@ impl Blog {
 
     fn cookie(&self, headers: &HeaderMap, editor: bool) -> Option<String> {
         let name = self.cookie_name(editor);
-        headers
-            .get_all(header::COOKIE)
-            .iter()
-            .filter_map(|v| v.to_str().ok())
-            .flat_map(|v| v.split(';').map(str::trim))
-            .filter_map(|part| part.split_once('='))
-            .find_map(|(key, value)| {
-                (key == name && value.len() == 32 && value.bytes().all(|b| b.is_ascii_hexdigit()))
-                    .then(|| value.to_owned())
-            })
+        cookie_value(headers, name)
+            .filter(|value| value.len() == 32 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+            .map(str::to_owned)
     }
 
     fn set_cookie(&self, response: &mut Response, editor: bool, value: &str, max_age: u64) {
@@ -208,6 +201,25 @@ fn csrf_token(visitor: &str) -> String {
 }
 fn token() -> String {
     Uuid::new_v4().simple().to_string()
+}
+
+fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';').map(str::trim))
+        .filter_map(|v| v.split_once('='))
+        .find_map(|(key, value)| (key == name).then_some(value))
+}
+
+// Read this non-sensitive preference before SSR, independently of the editor session.
+fn reader_mode(headers: &HeaderMap) -> ColorMode {
+    match cookie_value(headers, "margin_theme") {
+        Some("light") => ColorMode::Light,
+        Some("dark") => ColorMode::Dark,
+        _ => ColorMode::Auto,
+    }
 }
 
 fn redirect(path: &str) -> Response {
@@ -291,7 +303,7 @@ pub async fn archive(
     Ok(page
         .cache_control(NO_STORE)
         .render(
-            json!({ "archive": archive, "home": home, "topics": topics, "site": site, "signedIn": signed_in }),
+            json!({ "archive": archive, "home": home, "topics": topics, "site": site, "readerMode": reader_mode(&headers), "signedIn": signed_in }),
             Metadata {
                 title: Some(title),
                 description: (!brand.description.is_empty()).then(|| brand.description.clone()),
@@ -355,7 +367,7 @@ pub async fn article(
     })
     .await
     .map_err(Error::internal)?;
-    let mut response = page.cache_control(NO_STORE).render(json!({ "site": site, "discussion": discussion, "bodyHtml": body_html, "csrf": csrf, "canEdit": can_edit, "notice": notice }), metadata).await;
+    let mut response = page.cache_control(NO_STORE).render(json!({ "site": site, "readerMode": reader_mode(&headers), "discussion": discussion, "bodyHtml": body_html, "csrf": csrf, "canEdit": can_edit, "notice": notice }), metadata).await;
     if let Some(fresh_cookie) = fresh_cookie {
         // The visitor ID is deliberately not included in the serialized page props.
         blog.set_cookie(&mut response, false, &fresh_cookie, YEAR);
@@ -428,7 +440,7 @@ pub async fn editor(
             json!({
                 "enabled": enabled, "signedIn": signed_in, "post": selected, "archive": archive,
                 "csrf": csrf_token(&visitor), "topics": topics, "notice": notice, "featuredSlug": featured_slug,
-                "defaultAuthor": default_author, "site": site,
+                "defaultAuthor": default_author, "site": site, "readerMode": reader_mode(&headers),
             }),
             Metadata {
                 robots: Some("noindex".into()),
@@ -492,7 +504,7 @@ pub async fn admin(
     let mut response = page
         .cache_control(NO_STORE)
         .render(
-            json!({"site": site, "defaultAuthor": author, "enabled": enabled, "signedIn": signed_in,
+            json!({"site": site, "readerMode": reader_mode(&headers), "defaultAuthor": author, "enabled": enabled, "signedIn": signed_in,
                "notice": notice, "csrf": csrf_token(&visitor), "topics": topics, "topicNotice": topic_notice}),
             Metadata {
                 robots: Some("noindex".into()),
